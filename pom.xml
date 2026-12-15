@@ -14,9 +14,9 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <maven.compiler.release>25</maven.compiler.release>
 
-        <maven.surefire.version>3.6.1</maven.surefire.version>
+        <maven.surefire.version>3.7.0</maven.surefire.version>
         <commons.io.version>2.22.0</commons.io.version>
-        <javafx.version>27.0.1</javafx.version>
+        <javafx.version>27.0.1.1</javafx.version>
     </properties>
 
     <!--
@@ -79,7 +79,7 @@
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
-            <version>3.54.1.0</version>
+            <version>3.55.0.0</version>
         </dependency>
 
         <dependency>
