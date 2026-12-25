@@ -1093,17 +1093,16 @@ public class GlobalMatchSqlite {
 			}
 		}
 		if (linkId > 0) { // if found one, consolidate all to that linkId
-			Set<Integer> addPatSet = new HashSet<Integer>();// empty set if need to move a global id group
+			Set<Integer> otherLinkIds = new HashSet<Integer>(); // each other group one time, compared by value
 			for (Integer nextPat : nextPatSet) {
-				if (patGlobalIdMapLink.containsKey(nextPat)) { // see if previous link for this pat
-					Integer tempLinkId = patGlobalIdMapLink.get(nextPat); // if so get link to patGlobalIdMap
-					if (tempLinkId == linkId) { // skip if same link, only want outliers
-						continue;
-					}
-					Set<Integer> movePatSet = patGlobalIdMap.get(tempLinkId); // get that pat set map entry
-					addPatSet.addAll(movePatSet); // add to addPatSet
-					patGlobalIdMap.remove(tempLinkId); // remove this entry since will be added to other group
+				Integer tempLinkId = patGlobalIdMapLink.get(nextPat); // null if no previous link for this pat
+				if (tempLinkId != null && !tempLinkId.equals(linkId)) { // skip if same link, only want outliers
+					otherLinkIds.add(tempLinkId);
 				}
+			}
+			Set<Integer> addPatSet = new HashSet<Integer>();// empty set if need to move a global id group
+			for (Integer tempLinkId : otherLinkIds) {
+				addPatSet.addAll(patGlobalIdMap.remove(tempLinkId)); // move its pats, and remove the entry
 			}
 			Set<Integer> updatePatSet = patGlobalIdMap.get(linkId); // get existing pat set map entry
 			nextPatSet.addAll(addPatSet); // add pats to be moved, removes duplicates

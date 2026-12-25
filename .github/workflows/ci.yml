@@ -37,6 +37,7 @@ jobs:
           cmake . -DINCLUDE_SECRETS=OFF -DCMAKE_BUILD_TYPE=Release
           make linkjacrypto
 
+      # Compiles, runs the tests and packages.
       - name: Test and package linkja-matching
         run: mvn -B verify -Dnative.lib.dir="$GITHUB_WORKSPACE/linkja-crypto/target"
 
