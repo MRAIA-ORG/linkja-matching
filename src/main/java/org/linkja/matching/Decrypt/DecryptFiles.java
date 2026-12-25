@@ -54,6 +54,9 @@ public class DecryptFiles {
         throw new LinkjaException("we failed to read the file metadata - it may be invalid");
       }
 
+      checkName("site ID", metadata.getSiteId().trim());
+      checkName("project ID", metadata.getProjectId().trim());
+
       csvPrinter.print("siteid");
       csvPrinter.print("projectid");
       csvPrinter.print("PIDHASH");
@@ -112,6 +115,16 @@ public class DecryptFiles {
 
       if (readBlocks != expectedBlocks) {
         throw new LinkjaException(String.format("expected %d data blocks but read %d", expectedBlocks, readBlocks));
+      }
+  }
+
+  /**
+   * The load step splits each line at a comma or a |, and reads one row from each line. So a site ID or project ID
+   * cannot hold these characters. The message does not give the value.
+   */
+  private static void checkName(String field, String value) throws LinkjaException {
+      if (value.chars().anyMatch(c -> ",|\"\r\n".indexOf(c) >= 0)) {
+        throw new LinkjaException(String.format("the %s holds a separator or line break character", field));
       }
   }
 

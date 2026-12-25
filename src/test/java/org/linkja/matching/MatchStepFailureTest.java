@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -262,6 +264,54 @@ class MatchStepFailureTest {
 	}
 
 	@ParameterizedTest
+	@CsvSource({
+			"4, hash1, hash2",
+			"5, hash1, hash5",
+			"6, hash1, hash9",
+			"7, hash1, hash10",
+			"9, hash3, hash4",
+			"10, hash3, hash6" })
+	void eachMatchRuleReadsTheStoredValue(String rule, String from, String to) throws Exception {
+		for (String pidhash : List.of("P1", "P2", "P3", "P4")) {
+			insert(0, pidhash, pidhash + "-1");
+		}
+		store("P1", from, "o'1");
+		// the one pair that the rule must link
+		store("P3", from, "o'2");
+		store("P4", to, "o'2");
+
+		Run run = run("--match", rule);
+
+		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
+				() -> assertEquals(3, queryInt("SELECT COUNT(DISTINCT globalId) FROM GlobalMatch WHERE globalId > 0")),
+				() -> assertEquals(1, queryInt("SELECT COUNT(DISTINCT globalId) FROM GlobalMatch "
+						+ "WHERE pidhash IN ('P3', 'P4')")));
+	}
+
+	@Test
+	void reportGivesOnlyTheRowsOfTheNamedSite() throws Exception {
+		String site = "o'1";
+		Files.write(seedFile, List.of("8 | start"));
+		insert(7, "P1", "a");
+		insert(8, "P2", "b");
+		store("P1", "siteId", site);
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '002', 'Test', 'X2')");
+		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database);
+				PreparedStatement update = db.prepareStatement("UPDATE ExclusionPatients SET siteId = ? WHERE pidhash = 'X1'")) {
+			update.setString(1, site);
+			update.executeUpdate();
+		}
+
+		Run run = run("--report", site);
+
+		assertEquals(0, run.exitCode(), run.console());
+		assertEquals(List.of("siteId,projectId,pathash,globalId", site + ",Test,P1,7", site + ",Test,X1,9"),
+				Files.readAllLines(reports().get(0)));
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = { "missing", "empty", "incorrect", "negative" })
 	void aBadSeedFileStopsEachStepBeforeChangingData(String state) throws Exception {
 		switch (state) {
@@ -274,7 +324,7 @@ class MatchStepFailureTest {
 		Path inputFile = root.resolve("data/input/hashes_001.csv");
 		Files.write(inputFile, List.of(
 				"siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10",
-				"001,Test,P1,a,b,c,d,e,f,g,h,i,j"));
+				loadRow()));
 		insert(0, "P2", "a");
 
 		Run load = run("--load");
@@ -311,7 +361,7 @@ class MatchStepFailureTest {
 		Files.delete(seedFile);
 		Files.write(root.resolve("data/input/hashes_001.csv"), List.of(
 				"siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10",
-				"001,Test,P1,a,b,c,d,e,f,g,h,i,j"));
+				loadRow()));
 		Run load = runClass(LoadWindowProbe.class.getName(), root, root.toString());
 		assertEquals(0, load.exitCode(), load.console());
 		assertAll(
@@ -323,6 +373,15 @@ class MatchStepFailureTest {
 		public static void main(String[] args) {
 			new GlobalMatchSqlite(args[0], 0).processInputFiles(1, "hashes", ".csv");
 		}
+	}
+
+	/** One input row of invented values, 64 hex digits each. */
+	private static String loadRow() {
+		StringBuilder row = new StringBuilder("001,Test");
+		for (int i = 1; i <= 11; i++) {
+			row.append(',').append(String.format("%064X", i));
+		}
+		return row.toString();
 	}
 
 	private void insert(int globalId, String pidhash, String hash1) throws SQLException {
@@ -338,6 +397,16 @@ class MatchStepFailureTest {
 		sqlAt(db, "INSERT INTO GlobalMatch (globalId,siteId,projectId,pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,"
 				+ "hash8,hash9,hash10) VALUES (" + globalId + ",'001','Test','" + pidhash + "','" + hash1 + "'" + values
 				+ ")");
+	}
+
+	/** Puts a value in one column of one GlobalMatch row, as a bound value. */
+	private void store(String pidhash, String column, String value) throws Exception {
+		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database);
+				PreparedStatement update = db.prepareStatement("UPDATE GlobalMatch SET " + column + " = ? WHERE pidhash = ?")) {
+			update.setString(1, value);
+			update.setString(2, pidhash);
+			assertEquals(1, update.executeUpdate());
+		}
 	}
 
 	private static String refuseId(int row) {

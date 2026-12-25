@@ -38,6 +38,31 @@ class OneDatabasePerProjectTest {
 
 	private static final String HEADER = "siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10";
 
+	// invented values, 64 hex digits. The PIDHASH values of each project start the same way.
+	private static final String PA_START = "AAAA";
+	private static final String PB_START = "BBBB";
+	private static final String PA1 = PA_START + "1".repeat(60);
+	private static final String PA2 = PA_START + "2".repeat(60);
+	private static final String PA3 = PA_START + "3".repeat(60);
+	private static final String PB1 = PB_START + "1".repeat(60);
+	private static final String PB2 = PB_START + "2".repeat(60);
+	private static final String P1 = "C1".repeat(32);
+	private static final String P2 = "C2".repeat(32);
+	private static final String P3 = "D3".repeat(32);
+	private static final String H1 = "C3".repeat(32);
+	private static final String H2 = "C4".repeat(32);
+	private static final String U1 = "C5".repeat(32);
+	private static final String U2 = "C6".repeat(32);
+	private static final String U3 = "C7".repeat(32);
+	private static final String A_H1 = "C8".repeat(32);
+	private static final String A_H2 = "C9".repeat(32);
+	private static final String B_H1 = "CA".repeat(32);
+	private static final String A_U1 = "CB".repeat(32);
+	private static final String A_U2 = "CC".repeat(32);
+	private static final String A_U3 = "CD".repeat(32);
+	private static final String B_U1 = "CE".repeat(32);
+	private static final String B_U2 = "CF".repeat(32);
+
 	@TempDir
 	Path tempRoot;
 
@@ -46,12 +71,12 @@ class OneDatabasePerProjectTest {
 		Path projectA = createProject(tempRoot.resolve("projectA"), "0 | start");
 		Path projectB = createProject(tempRoot.resolve("projectB"), "0 | start");
 		writeInput(projectA, "hashes_A.csv",
-				row("001", "ProjA", "PA1", "A_H1", "A_U1"),
-				row("001", "ProjA", "PA2", "A_H1", "A_U2"),
-				row("001", "ProjA", "PA3", "A_H2", "A_U3"));
+				row("001", "ProjA", PA1, A_H1, A_U1),
+				row("001", "ProjA", PA2, A_H1, A_U2),
+				row("001", "ProjA", PA3, A_H2, A_U3));
 		writeInput(projectB, "hashes_B.csv",
-				row("002", "ProjB", "PB1", "B_H1", "B_U1"),
-				row("002", "ProjB", "PB2", "B_H1", "B_U2"));
+				row("002", "ProjB", PB1, B_H1, B_U1),
+				row("002", "ProjB", PB2, B_H1, B_U2));
 
 		runWindowSession(
 				"load", projectA.toString(),
@@ -67,14 +92,14 @@ class OneDatabasePerProjectTest {
 		List<String> reportB = readSingleReport(projectB.resolve("data/output"));
 
 		assertAll(
-				() -> assertEquals(List.of("PA1", "PA2", "PA3"), List.copyOf(dbRowsA.keySet())),
-				() -> assertEquals(List.of("PB1", "PB2"), List.copyOf(dbRowsB.keySet())),
+				() -> assertEquals(List.of(PA1, PA2, PA3), List.copyOf(dbRowsA.keySet())),
+				() -> assertEquals(List.of(PB1, PB2), List.copyOf(dbRowsB.keySet())),
 				() -> assertTrue(dbRowsA.values().stream().allMatch(id -> id > 0)),
 				() -> assertTrue(dbRowsB.values().stream().allMatch(id -> id > 0)),
 				() -> assertEquals(4, reportA.size(), "report A should have header + 3 rows: " + reportA),
 				() -> assertEquals(3, reportB.size(), "report B should have header + 2 rows: " + reportB),
-				() -> assertTrue(reportA.stream().noneMatch(line -> line.contains("PB"))),
-				() -> assertTrue(reportB.stream().noneMatch(line -> line.contains("PA"))),
+				() -> assertTrue(reportA.stream().noneMatch(line -> line.contains(PB_START))),
+				() -> assertTrue(reportB.stream().noneMatch(line -> line.contains(PA_START))),
 				() -> assertTrue(hasLogFile(projectA.resolve("data/processed"))),
 				() -> assertTrue(hasLogFile(projectB.resolve("data/processed"))),
 				() -> assertFalse(Files.readString(projectA.resolve("config/global-match-globalId.txt")).startsWith("0 |")),
@@ -86,8 +111,8 @@ class OneDatabasePerProjectTest {
 		Path projectA = createProject(tempRoot.resolve("projectA_noLoad"), "0 | start");
 		Path projectB = createProject(tempRoot.resolve("projectB_noLoad"), "500 | start");
 		writeInput(projectA, "hashes_A.csv",
-				row("001", "ProjA", "PA1", "A_H1", "A_U1"),
-				row("001", "ProjA", "PA2", "A_H1", "A_U2"));
+				row("001", "ProjA", PA1, A_H1, A_U1),
+				row("001", "ProjA", PA2, A_H1, A_U2));
 
 		runWindowSession(
 				"load", projectA.toString(),
@@ -102,7 +127,7 @@ class OneDatabasePerProjectTest {
 					continue;
 				}
 				String text = Files.readString(file, StandardCharsets.UTF_8);
-				if (text.contains("PA1") || text.contains("PA2")) {
+				if (text.contains(PA1) || text.contains(PA2)) {
 					filesWithARows.add(file);
 				}
 			}
@@ -115,9 +140,9 @@ class OneDatabasePerProjectTest {
 		Path inProcess = createProject(tempRoot.resolve("inProcess"), "0 | start");
 		Path cli = createProject(tempRoot.resolve("cli"), "0 | start");
 		List<String> rows = List.of(
-				row("001", "Proj", "P1", "H1", "U1"),
-				row("001", "Proj", "P2", "H1", "U2"),
-				row("001", "Proj", "P3", "H2", "U3"));
+				row("001", "Proj", P1, H1, U1),
+				row("001", "Proj", P2, H1, U2),
+				row("001", "Proj", P3, H2, U3));
 		writeInput(inProcess, "hashes_001.csv", rows.toArray(String[]::new));
 		writeInput(cli, "hashes_001.csv", rows.toArray(String[]::new));
 
@@ -145,14 +170,14 @@ class OneDatabasePerProjectTest {
 	@Test
 	void existingValidWindowFlowsStillWork() throws Exception {
 		Path firstLoad = createProject(tempRoot.resolve("firstLoad"), "0 | start");
-		writeInput(firstLoad, "hashes_1.csv", row("001", "Proj", "P1", "H1", "U1"));
+		writeInput(firstLoad, "hashes_1.csv", row("001", "Proj", P1, H1, U1));
 		runWindowSession("load", firstLoad.toString());
 		assertEquals(1, globalMatchRows(firstLoad.resolve("data/matching.db")).size());
 
 		Path multiLoad = createProject(tempRoot.resolve("multiLoad"), "0 | start");
-		writeInput(multiLoad, "hashes_1.csv", row("001", "Proj", "P1", "H1", "U1"));
+		writeInput(multiLoad, "hashes_1.csv", row("001", "Proj", P1, H1, U1));
 		runWindowSession("load", multiLoad.toString());
-		writeInput(multiLoad, "hashes_2.csv", row("001", "Proj", "P2", "H1", "U2"));
+		writeInput(multiLoad, "hashes_2.csv", row("001", "Proj", P2, H1, U2));
 		runWindowSession(
 				"load", multiLoad.toString(),
 				"match", multiLoad.toString(),
@@ -162,7 +187,7 @@ class OneDatabasePerProjectTest {
 		List<String> report = readSingleReport(multiLoad.resolve("data/output"));
 		assertAll(
 				() -> assertEquals(2, rows.size()),
-				() -> assertEquals(rows.get("P1"), rows.get("P2")),
+				() -> assertEquals(rows.get(P1), rows.get(P2)),
 				() -> assertEquals(3, report.size()));
 	}
 

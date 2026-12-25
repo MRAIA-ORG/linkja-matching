@@ -298,6 +298,7 @@ public class GlobalMatchSqlite {
 					}
 					continue; // skip to next record
 				}
+				HashFormCheck.check(splitLine, pidhashIdx, recordsRead); // a wrong value stops the file
 				// check if patient should be excluded from matching
 				if (splitLine[hash3Idx].isEmpty() && splitLine[hash4Idx].isEmpty()) {
 					exclusionPats.add(lineIn); // add this record to exclusionPats
@@ -1346,7 +1347,9 @@ public class GlobalMatchSqlite {
 
 		String sqlQuery = "SELECT hash1,hash2,id " // query database, must have all fields in index
 				+ "FROM GlobalMatch INDEXED BY match4"; // create prepared statement
-		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery)) {
+		String sql9 = "SELECT hash2,rowId FROM " + TempTableAllKey + " INDEXED BY index2 WHERE hash2 = ?";
+		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery);
+				PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
 			pstmt.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet resultSet = pstmt.executeQuery(); // executeQuery
 			while (resultSet.next()) {
@@ -1357,10 +1360,8 @@ public class GlobalMatchSqlite {
 				if (hash1.equals(nullEntry) || hash1.isEmpty()) {
 					continue;
 				} // if hash1 empty =nomatch, skip to next
-				String sql9 = "SELECT hash2,rowId FROM " + TempTableAllKey + " INDEXED BY index2 WHERE hash2 = '"
-						+ hash1 + "'";
-				try (PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
-					ResultSet rset9 = pstmt9.executeQuery();
+				pstmt9.setString(1, hash1);
+				try (ResultSet rset9 = pstmt9.executeQuery()) {
 					while (rset9.next()) {
 						//String tempName = rset9.getString("hash2");		// get data from this resultset row
 						int tempRowId = rset9.getInt("rowId");
@@ -1369,9 +1370,6 @@ public class GlobalMatchSqlite {
 							currGlobalIdGroup.add(tempRowId);
 							patientMatches++;
 						}
-					}
-					if (rset9 != null) {
-						rset9.close();
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
 						addToGlobalIdGroup(currGlobalIdGroup);
@@ -1397,7 +1395,9 @@ public class GlobalMatchSqlite {
 
 		String sqlQuery = "SELECT hash1,hash5,id " // query database, must have all fields in index
 				+ "FROM GlobalMatch INDEXED BY match5"; // create prepared statement
-		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery)) {
+		String sql9 = "SELECT hash5,rowId FROM " + TempTableAllKey + " INDEXED BY index5 WHERE hash5 = ?";
+		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery);
+				PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
 			pstmt.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet resultSet = pstmt.executeQuery(); // executeQuery
 			while (resultSet.next()) {
@@ -1408,10 +1408,8 @@ public class GlobalMatchSqlite {
 				if (hash1.equals(nullEntry) || hash1.isEmpty()) {
 					continue;
 				} // if hash1 empty =nomatch, skip to next
-				String sql9 = "SELECT hash5,rowId FROM " + TempTableAllKey + " INDEXED BY index5 WHERE hash5 = '"
-						+ hash1 + "'";
-				try (PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
-					ResultSet rset9 = pstmt9.executeQuery();
+				pstmt9.setString(1, hash1);
+				try (ResultSet rset9 = pstmt9.executeQuery()) {
 					while (rset9.next()) {
 						//String tempName = rset9.getString("hash5");	// get data from this resultset row
 						int tempRowId = rset9.getInt("rowId");
@@ -1420,9 +1418,6 @@ public class GlobalMatchSqlite {
 							currGlobalIdGroup.add(tempRowId);
 							patientMatches++;
 						}
-					}
-					if (rset9 != null) {
-						rset9.close();
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
 						addToGlobalIdGroup(currGlobalIdGroup);
@@ -1448,7 +1443,9 @@ public class GlobalMatchSqlite {
 
 		String sqlQuery = "SELECT hash1,hash9,id " // query database, must have all fields in index
 				+ "FROM GlobalMatch INDEXED BY match6"; // create prepared statement
-		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery)) {
+		String sql9 = "SELECT hash9,rowId FROM " + TempTableAllKey + " INDEXED BY index9 WHERE hash9 = ?";
+		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery);
+				PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
 			pstmt.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet resultSet = pstmt.executeQuery(); // executeQuery
 			while (resultSet.next()) {
@@ -1459,10 +1456,8 @@ public class GlobalMatchSqlite {
 				if (hash1.equals(nullEntry) || hash1.isEmpty()) {
 					continue;
 				} // if hash1 empty =nomatch, skip to next
-				String sql9 = "SELECT hash9,rowId FROM " + TempTableAllKey + " INDEXED BY index9 WHERE hash9 = '"
-						+ hash1 + "'";
-				try (PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
-					ResultSet rset9 = pstmt9.executeQuery();
+				pstmt9.setString(1, hash1);
+				try (ResultSet rset9 = pstmt9.executeQuery()) {
 					while (rset9.next()) {
 						//String tempName = rset9.getString("hash9");	// get data from this resultset row
 						int tempRowId = rset9.getInt("rowId");
@@ -1471,9 +1466,6 @@ public class GlobalMatchSqlite {
 							currGlobalIdGroup.add(tempRowId);
 							patientMatches++;
 						}
-					}
-					if (rset9 != null) {
-						rset9.close();
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
 						addToGlobalIdGroup(currGlobalIdGroup);
@@ -1499,7 +1491,9 @@ public class GlobalMatchSqlite {
 
 		String sqlQuery = "SELECT hash1,hash10,id " // query database, must have all fields in index
 				+ "FROM GlobalMatch INDEXED BY match7"; // create prepared statement
-		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery)) {
+		String sql9 = "SELECT hash10,rowId FROM " + TempTableAllKey + " INDEXED BY index10 WHERE hash10 = ?";
+		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery);
+				PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
 			pstmt.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet resultSet = pstmt.executeQuery(); // executeQuery
 			while (resultSet.next()) {
@@ -1510,10 +1504,8 @@ public class GlobalMatchSqlite {
 				if (hash1.equals(nullEntry) || hash1.isEmpty()) {
 					continue;
 				} // if hash1 empty =nomatch, skip to next
-				String sql9 = "SELECT hash10,rowId FROM " + TempTableAllKey + " INDEXED BY index10 WHERE hash10 = '"
-						+ hash1 + "'";
-				try (PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
-					ResultSet rset9 = pstmt9.executeQuery();
+				pstmt9.setString(1, hash1);
+				try (ResultSet rset9 = pstmt9.executeQuery()) {
 					while (rset9.next()) {
 						//String tempName = rset9.getString("hash10");	// get data from this resultset row
 						int tempRowId = rset9.getInt("rowId");
@@ -1522,9 +1514,6 @@ public class GlobalMatchSqlite {
 							currGlobalIdGroup.add(tempRowId);
 							patientMatches++;
 						}
-					}
-					if (rset9 != null) {
-						rset9.close();
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
 						addToGlobalIdGroup(currGlobalIdGroup);
@@ -1617,7 +1606,9 @@ public class GlobalMatchSqlite {
 
 		String sqlQuery = "SELECT hash3,hash4,id " // query database, must have all fields in index
 				+ "FROM GlobalMatch INDEXED BY match9"; // create prepared statement
-		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery)) {
+		String sql9 = "SELECT hash4,rowId FROM " + TempTableAllKey + " INDEXED BY index4 WHERE hash4 = ?";
+		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery);
+				PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
 			pstmt.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet resultSet = pstmt.executeQuery(); // executeQuery
 			while (resultSet.next()) {
@@ -1628,10 +1619,8 @@ public class GlobalMatchSqlite {
 				if (hash3.equals(nullEntry) || hash3.isEmpty()) {
 					continue;
 				} // if hash3 empty =nomatch, skip to next
-				String sql9 = "SELECT hash4,rowId FROM " + TempTableAllKey + " INDEXED BY index4 WHERE hash4 = '"
-						+ hash3 + "'";
-				try (PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
-					ResultSet rset9 = pstmt9.executeQuery();
+				pstmt9.setString(1, hash3);
+				try (ResultSet rset9 = pstmt9.executeQuery()) {
 					while (rset9.next()) {
 						//String tempName = rset9.getString("hash4");	// get data from this resultset row
 						int tempRowId = rset9.getInt("rowId");
@@ -1640,9 +1629,6 @@ public class GlobalMatchSqlite {
 							currGlobalIdGroup.add(tempRowId);
 							patientMatches++;
 						}
-					}
-					if (rset9 != null) {
-						rset9.close();
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
 						addToGlobalIdGroup(currGlobalIdGroup);
@@ -1668,7 +1654,9 @@ public class GlobalMatchSqlite {
 
 		String sqlQuery = "SELECT hash3,hash6,id " // query database, must have all fields in index
 				+ "FROM GlobalMatch INDEXED BY match10"; // create prepared statement
-		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery)) {
+		String sql9 = "SELECT hash6,rowId FROM " + TempTableAllKey + " INDEXED BY index6 WHERE hash6 = ?";
+		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery);
+				PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
 			pstmt.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet resultSet = pstmt.executeQuery(); // executeQuery
 			while (resultSet.next()) {
@@ -1679,10 +1667,8 @@ public class GlobalMatchSqlite {
 				if (hash3.equals(nullEntry) || hash3.isEmpty()) {
 					continue;
 				} // if hash3 empty =nomatch, skip to next
-				String sql9 = "SELECT hash6,rowId FROM " + TempTableAllKey + " INDEXED BY index6 WHERE hash6 = '"
-						+ hash3 + "'";
-				try (PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
-					ResultSet rset9 = pstmt9.executeQuery();
+				pstmt9.setString(1, hash3);
+				try (ResultSet rset9 = pstmt9.executeQuery()) {
 					while (rset9.next()) {
 						//String tempName = rset9.getString("name");	// get data from this resultset row
 						int tempRowId = rset9.getInt("rowId");
@@ -1691,9 +1677,6 @@ public class GlobalMatchSqlite {
 							currGlobalIdGroup.add(tempRowId);
 							patientMatches++;
 						}
-					}
-					if (rset9 != null) {
-						rset9.close();
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
 						addToGlobalIdGroup(currGlobalIdGroup);
@@ -2132,9 +2115,12 @@ public class GlobalMatchSqlite {
 		if (site.equalsIgnoreCase("All")) {
 			sql0 = "SELECT siteId,projectId,pidhash FROM ExclusionPatients";
 		} else {
-			sql0 = "SELECT siteId,projectId,pidhash FROM ExclusionPatients WHERE siteId = '" + site + "'";
+			sql0 = "SELECT siteId,projectId,pidhash FROM ExclusionPatients WHERE siteId = ?";
 		}
 		try (PreparedStatement stmt0 = db.prepareStatement(sql0)) {
+			if (!site.equalsIgnoreCase("All")) {
+				stmt0.setString(1, site);
+			}
 			stmt0.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet rs0 = stmt0.executeQuery();
 			while (rs0.next()) {
@@ -2158,11 +2144,14 @@ public class GlobalMatchSqlite {
 		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file.toFile())))) {
 
 			if (!site.equalsIgnoreCase("All")) {
-				sql1 = "SELECT * FROM report1 WHERE siteId = '" + site + "'";
+				sql1 = "SELECT * FROM report1 WHERE siteId = ?";
 			} else {
 				sql1 = "SELECT * FROM report1";
 			}
 			try (PreparedStatement stmt1 = db.prepareStatement(sql1)) {
+				if (!site.equalsIgnoreCase("All")) {
+					stmt1.setString(1, site);
+				}
 				stmt1.setFetchSize(1000); //number of rows to be fetched when needed
 				ResultSet rs1 = stmt1.executeQuery();
 				while (rs1.next()) {
