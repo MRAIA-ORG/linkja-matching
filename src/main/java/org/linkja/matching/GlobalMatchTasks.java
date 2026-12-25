@@ -164,11 +164,10 @@ public class GlobalMatchTasks extends Application {
 	        directoryChooser.setInitialDirectory(new File(configRootPath));	// Set Initial Directory
 	        //directoryChooser.setInitialDirectory(new File(System.getProperty("user.home")));
 			File selectedDirectoryFile = directoryChooser.showDialog(stage);
-			if(selectedDirectoryFile == null){
-				selectedDirectory = "";
-			}else{
-				selectedDirectory = selectedDirectoryFile.getAbsolutePath();
+			if (selectedDirectoryFile == null) {
+				return;
 			}
+			selectedDirectory = selectedDirectoryFile.getAbsolutePath();
 			baseDirectory.setText(selectedDirectory);
 		});
 
@@ -213,10 +212,12 @@ public class GlobalMatchTasks extends Application {
 					return null;
 				});
 				Optional<Pair<String, String>> result = dialog.showAndWait();
-				result.ifPresent(pair -> {
-					prefixText = pair.getKey();		// get text that was entered
-					suffixText = pair.getValue();
-				});		//*** end of popup dialog
+				if (result.isEmpty()) {
+					exception.setText("Load cancelled");
+					return;
+				}
+				prefixText = result.get().getKey();		// get text that was entered
+				suffixText = result.get().getValue();		//*** end of popup dialog
 				
 				// start of task1 in separate thread
 				final int currentStep = 1;
@@ -246,7 +247,6 @@ public class GlobalMatchTasks extends Application {
 		tt2.setStyle("-fx-font: normal bold 14 Helvetica; -fx-base: mistyrose; -fx-text-fill: orange;");
 		matchButton.setTooltip( tt2 );
 		matchButton.setOnAction( (event) -> {	// define on action event
-			Integer globalIdStart = 100;
 			clearMessageAreas();
 			List<Integer> checkedRules = getCheckedRules();
 			String targetDir = baseDirectory.getText().trim();
@@ -262,15 +262,16 @@ public class GlobalMatchTasks extends Application {
 				dialog2.setContentText("Please enter Global Id seed:");
 
 				Optional<String> result = dialog2.showAndWait();		// get result
-				if (result.isPresent()){
-					globalIdStart = Integer.valueOf(result.get());	// get seed, defaults to 100 above
+				if (result.isEmpty()) {
+					exception.setText("Match cancelled");
+					return;
 				}		// end of popup dialog
 				
 				// start of task2 in separate thread
 				final List<Integer> ruleList = checkedRules.stream()
 						.collect(Collectors.toList());		// copy list so is independent list - Java 8
 				final int currentStep = 2;
-				final Integer globalIdSeed = globalIdStart;
+				final Integer globalIdSeed = Integer.valueOf(result.get());	// get seed, defaults to 100 above
 				Task<Void> task2 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
 						updateMessage("Running match rules\nReloading GlobalMatch Table\nChecking for derived (alias) patients");
@@ -294,7 +295,6 @@ public class GlobalMatchTasks extends Application {
 		tt3.setStyle("-fx-font: normal bold 14 serif; -fx-base: mistyrose; -fx-text-fill: orange;");
 		reportButton.setTooltip( tt3 );
 		reportButton.setOnAction( (event) -> {
-			String site;
 			clearMessageAreas();
 			String targetDir = baseDirectory.getText().trim();
 			if (targetDir.isEmpty() || (!targetDir.contains(directorySeparator) && !targetDir.contains("\\"))) {
@@ -306,15 +306,14 @@ public class GlobalMatchTasks extends Application {
 				dialog3.setHeaderText("Select site id for report");
 				dialog3.setContentText("Please enter site id:");
 				Optional<String> result = dialog3.showAndWait();		// get result
-				if (result.isPresent()){
-					site = result.get();
-				} else {
-					site = "xx";
+				if (result.isEmpty()) {
+					exception.setText("Report cancelled");
+					return;
 				}
 				// end of popup dialog
 
 				// start of task3 in separate thread
-				final String targetSite = site;
+				final String targetSite = result.get();
 				Task<Void> task3 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
 						updateMessage("Generating Report 1 from GlobalMatch table for site " + targetSite);
