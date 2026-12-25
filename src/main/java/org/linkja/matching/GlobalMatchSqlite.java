@@ -4,14 +4,12 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.FileWriter;
 import java.io.FilenameFilter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
-import java.io.UnsupportedEncodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -85,8 +83,8 @@ public class GlobalMatchSqlite {
 	//private static int exceptFlagIdx = 13;
 	private static int recordsToSkip = 1;
 	private static AtomicInteger globalId;
-	private static int atomicIntegerSeed;
 	private static String atomicIntegerPath;
+	private static SeedCheck.State seedState;
 	private static final String atomicIntegerFile = "global-match-globalId.txt";
 	private static Integer patAliasGlobalIdCutoff = 0;
 	private static final int logInfo = 0; // normal log message
@@ -143,8 +141,8 @@ public class GlobalMatchSqlite {
 		readConfig(configRootPath); // read config file and assign local variables
 
 		if (idSeed > 0) { // if user value passed in, override config global id seed
-			atomicIntegerSeed = idSeed;
-			globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
+			seedState = SeedCheck.override(seedState, idSeed);
+			globalId = seedState.globalId(); // set base Global id
 		}
 	}
 
@@ -593,6 +591,7 @@ public class GlobalMatchSqlite {
 
 	// step 2 run match rules as indicated
 	public void runMatchRules(int step, List<Integer> ruleList) {
+		requireSeed();
 		tempMessage = "Step " + step + ": Run patient match rule sequence " + ruleList;
 		writeLog(logBegin, tempMessage, true);
 		Integer currGlobalId = globalId.get(); // get (but don't increment) current global Id
@@ -604,7 +603,7 @@ public class GlobalMatchSqlite {
 		patGlobalIdMap = new HashMap<Integer, Set<Integer>>(750000, 0.90f); //declare initial capacity and load factor
 		patGlobalIdMapLink = new HashMap<Integer, Integer>(750000, 0.90f); //declare initial capacity and load factor
 
-		String part = "the Global ID reset";
+		String part = "the Global ID reset, so the IDs of the earlier match are still in the database";
 		try {
 			resetGlobalIds(); // go reset globalIds in GlobalMatch to 0
 			part = "the ID step for alias patients";
@@ -2050,20 +2049,13 @@ public class GlobalMatchSqlite {
 	}
 
 	public void readAtomicIntegerSeed() {
-		File fileIn = new File(atomicIntegerPath);
-		try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(fileIn)))) {
-			String line = null;
-			while ((line = br.readLine()) != null) {
-				atomicIntegerSeed = Integer.valueOf(line.substring(0, line.indexOf(delimPipe)).trim());
-				globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
-				break; // only 1 line in file so exit loop
-			}
-		} catch (UnsupportedEncodingException e) {
-			e.printStackTrace();
-		} catch (FileNotFoundException e) {
-			e.printStackTrace();
-		} catch (IOException e) {
-			e.printStackTrace();
+		seedState = SeedCheck.read(atomicIntegerPath, delimPipe);
+		globalId = seedState.globalId();
+	}
+
+	private void requireSeed() {
+		if (seedState != null && seedState.error() != null) {
+			throw stepFailed(seedState.error(), seedState.cause());
 		}
 	}
 
@@ -2085,6 +2077,7 @@ public class GlobalMatchSqlite {
 
 	// generate report
 	public void createReport1(String site) {
+		requireSeed();
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
@@ -2092,6 +2085,10 @@ public class GlobalMatchSqlite {
 		String report1File = makeFilePath(outputDir, tempFileName);
 		Path unfinished = Paths.get(report1File + ".tmp"); // gets the report name only when complete
 		try {
+			String seedError = SeedCheck.checkDatabase(db, seedState, globalId.get());
+			if (seedError != null) {
+				throw stepFailed(seedError, null);
+			}
 			checkAllRowsHaveGlobalId();
 			List<String> exclusionPats = assignExclusionGlobalIds(site);
 
@@ -2382,12 +2379,13 @@ public class GlobalMatchSqlite {
 		}
 
 		if (tempAtomicIntegerSeed > 0) { // if user value passed in, override config global id seed
-			atomicIntegerSeed = tempAtomicIntegerSeed;
-			globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
+			seedState = SeedCheck.override(seedState, tempAtomicIntegerSeed);
+			globalId = seedState.globalId(); // set base Global id
 		}
 
 		try {
 			if (processStep == 1) {
+				gms.requireSeed();
 				gms.processInputFiles(processStep, tempFileNamePrefix, tempFileNameSuffix); // go process input files in input dir
 			} else if (processStep == 2) {
 				gms.runMatchRules(processStep, matchSequence); // go run match rules
