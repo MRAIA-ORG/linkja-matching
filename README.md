@@ -4,11 +4,11 @@ Code to match patients across multiple hospitals
 ## Building
 linkja-matching was tested under Java JDK 25 (specifically [Adoptium Temurin JDK](https://adoptium.net/temurin/releases)). It can be opened from within an IDE like Eclipse or IntelliJ IDEA and compiled, or compiled from the command line using [Maven](https://maven.apache.org/).
 
-You can build linkja-matching via Maven:
+The unit tests call the native [linkja-crypto](https://github.com/MRAIA-ORG/linkja-crypto) library. Compile that library first, as its README says, with the `linkja-crypto` folder adjacent to this folder. Then, from this folder:
 
-`mvn clean package`
+`mvn clean package -Dnative.lib.dir=../linkja-crypto/target`
 
-This compiles the code and puts an executable JAR with all dependency JARs in the `target` folder, e.g. `target/Matching-1.3.0-jar-with-dependencies.jar`. The project has no unit tests yet.
+This compiles the code, runs all unit tests, and puts an executable JAR with all dependency JARs in the `target` folder, e.g. `target/Matching-1.3.0-jar-with-dependencies.jar`. If you do not give `native.lib.dir`, the tests look for the library in the `lib` folder. The tests fail when they cannot load the library.
 
 The GUI uses JavaFX, and JavaFX has one set of JARs per platform. The JAR you build holds the JavaFX files of one platform only, so `--gui` runs only on that platform. Command-line matching and `--decrypt` run from any of the JARs. By default the JAR gets the JavaFX files of the machine you build on. Linux and Windows on arm64 have no default. On Linux arm64, name `linux-aarch64`. JavaFX has no Windows arm64 build, so `--gui` does not run there. To build for another platform, name it with `javafx.classifier`, e.g. for an Apple Silicon Mac:
 

@@ -91,12 +91,17 @@ public class DecryptFilesRunner {
       }
       catch (Exception exc) {
         // The message starts with the path of the file. We proceed with the next file.
-        failures.add(exc.getMessage());
+        String failure = exc.getMessage();
+        File csvFile = DecryptFiles.csvPath(file, encryptedFileSuffix).toFile();
+        if (csvFile.exists()) {
+          failure += String.format("%n  An older CSV file is there, and this run did not change it: %s", csvFile.getAbsolutePath());
+        }
+        failures.add(failure);
       }
     }
 
     if (!failures.isEmpty()) {
-      System.out.println(String.format("Decryption failed for %d of %d files. These files have no CSV file:", failures.size(), fileList.length));
+      System.out.println(String.format("Decryption failed for %d of %d files. This run wrote no CSV file for these files:", failures.size(), fileList.length));
       for (String failure : failures) {
         System.out.println(failure);
       }

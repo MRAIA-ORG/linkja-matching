@@ -24,7 +24,7 @@ public class DecryptFiles {
    */
   public static void decrypt(File encryptedFile, File privateKeyFile, String encryptedFileSuffix) throws LinkjaException, IOException {
       String printableFilePath = encryptedFile.getAbsolutePath();
-      Path csvPath = Paths.get(printableFilePath.replace(encryptedFileSuffix, ".csv"));
+      Path csvPath = csvPath(encryptedFile, encryptedFileSuffix);
       Path partialPath = Paths.get(csvPath + PARTIAL_FILE_SUFFIX);
       try {
         try (BufferedInputStream inputStream = new BufferedInputStream(new FileInputStream(encryptedFile));
@@ -39,6 +39,11 @@ public class DecryptFiles {
       finally {
         Files.deleteIfExists(partialPath);
       }
+  }
+
+  /** The path of the CSV file that decrypt writes for an encrypted file. */
+  static Path csvPath(File encryptedFile, String encryptedFileSuffix) {
+      return Paths.get(encryptedFile.getAbsolutePath().replace(encryptedFileSuffix, ".csv"));
   }
 
   private static void writeRows(BufferedInputStream inputStream, File privateKeyFile, CSVPrinter csvPrinter) throws LinkjaException, IOException {
