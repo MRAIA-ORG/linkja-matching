@@ -151,6 +151,65 @@ class DecryptFilesTest {
     assertNoStackTrace(result.output);
   }
 
+  @Test
+  void differentSignaturesStopBeforeWritingAnyCsv() throws Exception {
+    writeHashFile("site-a", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-a");
+    writeHashFile("site-b", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-b");
+
+    RunResult result = runDecrypt(project);
+
+    assertNotEquals(0, result.exitCode, result.output);
+    assertNoStackTrace(result.output);
+    assertEquals(List.of(PREFIX + "site-a.enc", PREFIX + "site-b.enc"), inputFileNames());
+    assertTrue(result.output.contains(PREFIX + "site-a.enc"), result.output);
+    assertTrue(result.output.contains(PREFIX + "site-b.enc"), result.output);
+    assertTrue(result.output.contains("different library secrets"), result.output);
+    assertTrue(result.output.contains("linkja-hashing --version"), result.output);
+    assertFalse(result.output.contains("sig-a"), result.output);
+    assertFalse(result.output.contains("sig-b"), result.output);
+  }
+
+  @Test
+  void equalSignaturesGiveSameCsvAsDecryptFiles() throws Exception {
+    File fileA = writeHashFile("site-a", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, EMPTY_BLOCK), "sig-a");
+    File fileB = writeHashFile("site-b", blocks(VALID_BLOCK, EMPTY_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-a");
+
+    DecryptFiles.decrypt(fileA, privateKey, SUFFIX);
+    DecryptFiles.decrypt(fileB, privateKey, SUFFIX);
+    Path csvA = input.resolve(PREFIX + "site-a.csv");
+    Path csvB = input.resolve(PREFIX + "site-b.csv");
+    String expectedA = Files.readString(csvA);
+    String expectedB = Files.readString(csvB);
+    Files.delete(csvA);
+    Files.delete(csvB);
+
+    RunResult result = runDecrypt(project);
+
+    assertEquals(0, result.exitCode, result.output);
+    assertEquals(expectedA, Files.readString(csvA));
+    assertEquals(expectedB, Files.readString(csvB));
+  }
+
+  @Test
+  void unreadableHeaderDoesNotStopSignatureCheck() throws Exception {
+    Files.writeString(input.resolve(PREFIX + "a-unreadable" + SUFFIX), "not a hash file");
+    writeHashFile("b-site", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-a");
+    writeHashFile("c-site", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-b");
+
+    RunResult result = runDecrypt(project);
+
+    assertNotEquals(0, result.exitCode, result.output);
+    assertNoStackTrace(result.output);
+    assertEquals(
+      List.of(PREFIX + "a-unreadable.enc", PREFIX + "b-site.enc", PREFIX + "c-site.enc"),
+      inputFileNames());
+    assertTrue(result.output.contains(PREFIX + "a-unreadable.enc"), result.output);
+    assertTrue(result.output.contains(PREFIX + "b-site.enc"), result.output);
+    assertTrue(result.output.contains(PREFIX + "c-site.enc"), result.output);
+    assertFalse(result.output.contains("sig-a"), result.output);
+    assertFalse(result.output.contains("sig-b"), result.output);
+  }
+
   private void assertRefusedAtBlock(int blockNumber, byte[] data) throws Exception {
     File file = writeHashFile("damaged", data);
 
@@ -175,9 +234,13 @@ class DecryptFilesTest {
   }
 
   private File writeHashFile(String name, byte[] data) throws Exception {
+    return writeHashFile(name, data, Library.getLibrarySignature());
+  }
+
+  private File writeHashFile(String name, byte[] data, String signature) throws Exception {
     File file = input.resolve(PREFIX + name + SUFFIX).toFile();
     EncryptedHashFileMetadata metadata = new EncryptedHashFileMetadata(
-      "site1", "project1", 2, 2, Library.generateKey(32), Library.getLibrarySignature());
+      "site1", "project1", 2, 2, Library.generateKey(32), signature);
     try (BufferedOutputStream stream = new BufferedOutputStream(Files.newOutputStream(file.toPath()))) {
       metadata.write(stream, publicKey);
       stream.write(data);
