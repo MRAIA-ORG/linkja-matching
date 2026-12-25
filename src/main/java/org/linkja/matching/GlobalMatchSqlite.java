@@ -59,6 +59,7 @@ public class GlobalMatchSqlite {
 	private static String processedDir;
 	private static String logFile;
 	private static String logFileDir;
+	private static volatile Path lastWrittenLog; // the log file that writeLog last wrote to
 	private static final String logFileName = "match-log-";
 	private static final String reportFileName = "report1-";
 	private static final String directorySeparator = "/";
@@ -140,6 +141,7 @@ public class GlobalMatchSqlite {
 		}
 		inputFileNamePrefix = "";
 		inputFileNameSuffix = "";
+		forgetLog();
 		readConfig(configRootPath); // read config file and assign local variables
 
 		if (idSeed > 0) { // if user value passed in, override config global id seed
@@ -1851,9 +1853,23 @@ public class GlobalMatchSqlite {
 		}
 	}
 
-	/** The log file of today, which writeLog appends to. The folder comes from the config file. */
+	/**
+	 * The log file of today, which writeLog appends to, or null before a config
+	 * file is read. The folder comes from the config file.
+	 */
 	static Path logFilePath() {
-		return Paths.get(logFile + dateNowFormatted() + ".txt");
+		return logFile == null ? null : Paths.get(logFile + dateNowFormatted() + ".txt");
+	}
+
+	/** The log file that writeLog last wrote to, or null if it wrote none. */
+	static Path lastWrittenLog() {
+		return lastWrittenLog;
+	}
+
+	/** Drops the log file of the project before, so that a step never names it. */
+	static void forgetLog() {
+		logFile = null;
+		lastWrittenLog = null;
 	}
 
 	public void writeLog(int logLevel, String textMessage, boolean echoConsole) {
@@ -1883,10 +1899,13 @@ public class GlobalMatchSqlite {
 		if (echoConsole) {
 			System.out.println(firstPart + textMessage); // echo to console if requested
 		}
-		String logFile1 = logFilePath().toString();
+		Path path = logFilePath();
+		if (path == null) {
+			return; // no config file is read yet
+		}
+		String logFile1 = path.toString();
 		String text = timeNowFormatted() + firstPart + textMessage;
 
-		Path path = Paths.get(logFile1);
 		if (Files.notExists(path)) {
 			try {
 				Files.createFile(path); // create file if doesn't exist
@@ -1898,6 +1917,9 @@ public class GlobalMatchSqlite {
 				BufferedWriter bw = new BufferedWriter(fw);
 				PrintWriter out = new PrintWriter(bw)) {
 			out.println(text); // write out text
+			if (!out.checkError()) { // PrintWriter keeps its errors to itself
+				lastWrittenLog = path;
+			}
 		} catch (IOException e) {
 			// File writing/opening failed at some stage.
 			System.out.println("**Unable to write to log file " + logFile1);
