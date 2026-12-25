@@ -259,19 +259,29 @@ public class GlobalMatchTasks extends Application {
 				TextInputDialog dialog2 = new TextInputDialog("100");	// set default value
 				dialog2.setTitle("Global Id Selection Dialog");
 				dialog2.setHeaderText("Select Global Id seed to use");	// set title and header text
-				dialog2.setContentText("Please enter Global Id seed:");
+				dialog2.setContentText("Please enter Global Id seed (0 = use number from seed file):");
 
 				Optional<String> result = dialog2.showAndWait();		// get result
 				if (result.isEmpty()) {
 					exception.setText("Match cancelled");
 					return;
 				}		// end of popup dialog
-				
+
+				final int globalIdSeed;
+				try {
+					globalIdSeed = parseGlobalIdSeed(result.get());	// validate seed before starting task
+				} catch (IllegalArgumentException e) {
+					exception.setText(e.getMessage());
+					return;
+				}
+				if (globalIdSeed == 0) {
+					exception.setText("Global Id seed 0: using the number from the seed file");
+				}
+
 				// start of task2 in separate thread
 				final List<Integer> ruleList = checkedRules.stream()
 						.collect(Collectors.toList());		// copy list so is independent list - Java 8
 				final int currentStep = 2;
-				final Integer globalIdSeed = Integer.valueOf(result.get());	// get seed, defaults to 100 above
 				Task<Void> task2 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
 						updateMessage("Running match rules\nReloading GlobalMatch Table\nChecking for derived (alias) patients");
@@ -312,8 +322,15 @@ public class GlobalMatchTasks extends Application {
 				}
 				// end of popup dialog
 
+				final String targetSite;
+				try {
+					targetSite = parseSiteId(result.get());	// validate site id before starting task
+				} catch (IllegalArgumentException e) {
+					exception.setText(e.getMessage());
+					return;
+				}
+
 				// start of task3 in separate thread
-				final String targetSite = result.get();
 				Task<Void> task3 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
 						updateMessage("Generating Report 1 from GlobalMatch table for site " + targetSite);
@@ -409,6 +426,41 @@ public class GlobalMatchTasks extends Application {
 		return checkedList;
 	}
 		
+	/**
+	 * Parses a Global Id seed answer after trimming spaces at both ends.
+	 * Accepts whole numbers from 0 to 2147483647 (0 means use the seed file).
+	 */
+	static int parseGlobalIdSeed(String value) {
+		String trimmed = value.strip();
+		if (trimmed.isEmpty()) {
+			throw new IllegalArgumentException(
+					"Invalid Global Id seed: \"" + value + "\" (empty; enter a whole number from 0 to 2147483647)");
+		}
+		if (!trimmed.matches("[0-9]+")) {
+			throw new IllegalArgumentException(
+					"Invalid Global Id seed: \"" + value + "\" (enter a whole number from 0 to 2147483647)");
+		}
+		try {
+			return Integer.parseInt(trimmed);
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException(
+					"Invalid Global Id seed: \"" + value + "\" (enter a whole number from 0 to 2147483647)", e);
+		}
+	}
+
+	/**
+	 * Parses a site answer after trimming spaces at both ends.
+	 * Accepts any non-empty site id (including "All").
+	 */
+	static String parseSiteId(String value) {
+		String trimmed = value.strip();
+		if (trimmed.isEmpty()) {
+			throw new IllegalArgumentException(
+					"Invalid site id: \"" + value + "\" (empty; enter a site id or All)");
+		}
+		return trimmed;
+	}
+
 	private static String changeDirectorySeparator(String filePath) {
 		return filePath.replaceAll("\\\\", directorySeparator);	// change dir separator if Windows
 	}
