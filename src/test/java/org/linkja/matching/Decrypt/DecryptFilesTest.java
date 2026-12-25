@@ -13,8 +13,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -39,6 +41,8 @@ class DecryptFilesTest {
   private static final String PRIVATE_KEY_NAME = "private.key";
   private static final String VALID_BLOCK = "0123456789abcdef".repeat(4);
   private static final byte[] EMPTY_BLOCK = new byte[BLOCK_SIZE];
+  // One key pair for all tests, because a new RSA key pair is slow.
+  private static final KeyPair KEY_PAIR = newKeyPair();
 
   @TempDir
   Path project;
@@ -49,11 +53,19 @@ class DecryptFilesTest {
   @BeforeEach
   void makeProject() throws Exception {
     input = Files.createDirectories(project.resolve("data").resolve("input"));
-    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-    generator.initialize(2048);
-    KeyPair pair = generator.generateKeyPair();
-    publicKey = writePem("public.key", "PUBLIC KEY", pair.getPublic().getEncoded());
-    privateKey = writePem(PRIVATE_KEY_NAME, "PRIVATE KEY", pair.getPrivate().getEncoded());
+    publicKey = writePem("public.key", "PUBLIC KEY", KEY_PAIR.getPublic().getEncoded());
+    privateKey = writePem(PRIVATE_KEY_NAME, "PRIVATE KEY", KEY_PAIR.getPrivate().getEncoded());
+  }
+
+  private static KeyPair newKeyPair() {
+    try {
+      KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+      generator.initialize(2048);
+      return generator.generateKeyPair();
+    }
+    catch (NoSuchAlgorithmException exc) {
+      throw new IllegalStateException(exc);
+    }
   }
 
   @Test
@@ -173,7 +185,7 @@ class DecryptFilesTest {
 
   /** Runs the decrypt program in its own JVM, so the test sees the exit code. */
   private RunResult runDecrypt(Path directory) throws Exception {
-    Files.copy(privateKey.toPath(), directory.resolve(PRIVATE_KEY_NAME), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    Files.copy(privateKey.toPath(), directory.resolve(PRIVATE_KEY_NAME), StandardCopyOption.REPLACE_EXISTING);
     Process process = new ProcessBuilder(
       Path.of(System.getProperty("java.home"), "bin", "java").toString(),
       "--enable-native-access=ALL-UNNAMED",
