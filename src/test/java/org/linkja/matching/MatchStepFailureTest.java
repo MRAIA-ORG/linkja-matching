@@ -66,15 +66,10 @@ class MatchStepFailureTest {
 		Files.createDirectories(data.resolve("output"));
 		Path db = data.resolve("matching.db");
 		Path config = Files.createDirectories(projectRoot.resolve("config"));
-		Files.write(config.resolve("global-match.properties"), List.of(
-				"InputFilesDirectory=%ProjectRoot%/data/input",
-				"OutputFilesDirectory=%ProjectRoot%/data/output",
-				"ProcessedFilesDirectory=%ProjectRoot%/data/processed",
-				"DbDirectory=%ProjectRoot%/data/",
-				"DbName=matching.db",
-				"InputFileNamePrefix=hashes",
-				"InputFileNameSuffix=.csv",
-				"MatchingRules=0"));
+		Files.writeString(config.resolve("global-match.properties"),
+				"InputFilesDirectory=%ProjectRoot%/data/input\nOutputFilesDirectory=%ProjectRoot%/data/output\n"
+						+ "ProcessedFilesDirectory=%ProjectRoot%/data/processed\nDbDirectory=%ProjectRoot%/data/\n"
+						+ "DbName=matching.db\nInputFileNamePrefix=hashes\nInputFileNameSuffix=.csv\nMatchingRules=0\n");
 		Files.write(config.resolve("global-match-globalId.txt"), List.of(SEED));
 		createSchema(db);
 		return db;
@@ -184,12 +179,11 @@ class MatchStepFailureTest {
 		Run match = run("--match", "3");
 		seedFile.toFile().setWritable(true);
 		Run report = run("--report", "All");
-		assertAll(
-				() -> assertNotEquals(0, match.exitCode(), match.console()),
-				() -> assertStopped(report, "report step failed", "Run the match step again"),
-				() -> assertNoReport(),
-				() -> assertEquals(List.of(SEED), Files.readAllLines(seedFile), "the seed file changed"),
-				() -> assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'")));
+		assertNotEquals(0, match.exitCode(), match.console());
+		assertStopped(report, "report step failed", "Run the match step again");
+		assertNoReport();
+		assertEquals(List.of(SEED), Files.readAllLines(seedFile), "the seed file changed");
+		assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'"));
 	}
 
 	@Test
@@ -202,12 +196,11 @@ class MatchStepFailureTest {
 		assertEquals(0, match.exitCode(), match.console());
 		List<String> savedSeed = Files.readAllLines(seedFile);
 		Run report = run("--report", "All", "--seed", "1");
-		assertAll(
-				() -> assertStopped(report, "report step failed", "Run the match step again"),
-				() -> assertStopped(report, "report step failed", "too low"),
-				() -> assertNoReport(),
-				() -> assertEquals(savedSeed, Files.readAllLines(seedFile), "the seed file changed"),
-				() -> assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'")));
+		assertStopped(report, "report step failed", "Run the match step again");
+		assertStopped(report, "report step failed", "too low");
+		assertNoReport();
+		assertEquals(savedSeed, Files.readAllLines(seedFile), "the seed file changed");
+		assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'"));
 	}
 
 	@Test
@@ -232,12 +225,11 @@ class MatchStepFailureTest {
 		try (Stream<Path> files = Files.list(cleanRoot.resolve("data/output"))) {
 			cleanLines = Files.readAllLines(files.findFirst().orElseThrow());
 		}
-		assertAll(
-				() -> assertEquals(0, repairedMatch.exitCode(), repairedMatch.console()),
-				() -> assertEquals(0, repairedReport.exitCode(), repairedReport.console()),
-				() -> assertEquals(0, cleanMatch.exitCode(), cleanMatch.console()),
-				() -> assertEquals(0, cleanReport.exitCode(), cleanReport.console()),
-				() -> assertEquals(cleanLines, repairedLines));
+		assertEquals(0, repairedMatch.exitCode(), repairedMatch.console());
+		assertEquals(0, repairedReport.exitCode(), repairedReport.console());
+		assertEquals(0, cleanMatch.exitCode(), cleanMatch.console());
+		assertEquals(0, cleanReport.exitCode(), cleanReport.console());
+		assertEquals(cleanLines, repairedLines);
 	}
 
 	@Test
@@ -268,14 +260,13 @@ class MatchStepFailureTest {
 		Run load = run("--load");
 		Run match = run("--match", "3");
 		Run report = run("--report", "All");
-		assertAll(
-				() -> assertStopped(load, "global-match-globalId.txt", "seed file"),
-				() -> assertTrue(Files.exists(inputFile), "input file was moved"),
-				() -> assertEquals(0, queryInt("SELECT COUNT(*) FROM InclusionPatients")),
-				() -> assertStopped(match, "global-match-globalId.txt", "seed file"),
-				() -> assertEquals(0, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P2'")),
-				() -> assertStopped(report, "global-match-globalId.txt", "seed file"),
-				() -> assertNoReport());
+		assertStopped(load, "global-match-globalId.txt", "seed file");
+		assertTrue(Files.exists(inputFile), "input file was moved");
+		assertEquals(0, queryInt("SELECT COUNT(*) FROM InclusionPatients"));
+		assertStopped(match, "global-match-globalId.txt", "seed file");
+		assertEquals(0, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P2'"));
+		assertStopped(report, "global-match-globalId.txt", "seed file");
+		assertNoReport();
 	}
 
 	@Test
@@ -297,10 +288,14 @@ class MatchStepFailureTest {
 		Files.write(root.resolve("data/input/hashes_001.csv"), List.of(
 				"siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10",
 				"001,Test,P1,a,b,c,d,e,f,g,h,i,j"));
-		new GlobalMatchSqlite(root.toString(), 0).processInputFiles(1, "hashes", ".csv");
-		assertAll(
-				() -> assertEquals(1, queryInt("SELECT COUNT(*) FROM GlobalMatch")),
-				() -> assertTrue(Files.notExists(seedFile)));
+		Run load = runClass(LoadWindowProbe.class.getName(), root, root.toString());
+		assertEquals(0, load.exitCode(), load.console());
+		assertEquals(1, queryInt("SELECT COUNT(*) FROM GlobalMatch"));
+		assertTrue(Files.notExists(seedFile));
+	}
+
+	static final class LoadWindowProbe {
+		public static void main(String[] args) { new GlobalMatchSqlite(args[0], 0).processInputFiles(1, "hashes", ".csv"); }
 	}
 
 	private void insert(int globalId, String pidhash, String hash1) throws SQLException {
@@ -352,12 +347,17 @@ class MatchStepFailureTest {
 	}
 
 	private Run runAt(Path projectRoot, String... step) throws Exception {
+		List<String> args = new ArrayList<>(List.of("--directory", projectRoot.toString()));
+		args.addAll(List.of(step));
+		return runClass(GlobalMatchSqlite.class.getName(), projectRoot, args.toArray(String[]::new));
+	}
+
+	private Run runClass(String mainClass, Path projectRoot, String... args) throws Exception {
 		Path console = Files.createTempFile(projectRoot, "console", ".txt");
 		List<String> command = new ArrayList<>(List.of(
 				Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-				"-cp", System.getProperty("java.class.path"),
-				GlobalMatchSqlite.class.getName(), "--directory", projectRoot.toString()));
-		command.addAll(List.of(step));
+				"-cp", System.getProperty("java.class.path"), mainClass));
+		command.addAll(List.of(args));
 		Process process = new ProcessBuilder(command)
 				.redirectErrorStream(true)
 				.redirectOutput(console.toFile())
