@@ -130,6 +130,8 @@ public class GlobalMatchSqlite {
 	public GlobalMatchSqlite(String projectRoot, Integer idSeed) {
 		System.out.println("Project Root path passed to constructor: " + projectRoot);
 		matchSequence = new ArrayList<Integer>(); // holds match rules to run
+		closeDatabase();
+		patAliasGlobalIdCutoff = 0;
 
 		// read configuration properties file from config subdirectory
 		configRootPath = changeDirectorySeparator(projectRoot); // change file separator if Windows
