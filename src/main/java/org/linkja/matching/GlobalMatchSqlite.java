@@ -87,6 +87,9 @@ public class GlobalMatchSqlite {
 	private static AtomicInteger globalId;
 	private static int atomicIntegerSeed;
 	private static String atomicIntegerPath;
+	private static String seedReadError;
+	private static Throwable seedReadCause;
+	private static boolean seedFromOverride;
 	private static final String atomicIntegerFile = "global-match-globalId.txt";
 	private static Integer patAliasGlobalIdCutoff = 0;
 	private static final int logInfo = 0; // normal log message
@@ -140,12 +143,9 @@ public class GlobalMatchSqlite {
 		}
 		inputFileNamePrefix = "";
 		inputFileNameSuffix = "";
+		seedFromOverride = false;
 		readConfig(configRootPath); // read config file and assign local variables
-
-		if (idSeed > 0) { // if user value passed in, override config global id seed
-			atomicIntegerSeed = idSeed;
-			globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
-		}
+		applySeedOverride(idSeed);
 	}
 
 	private String changeDirectorySeparator(String filePath) {
@@ -200,6 +200,7 @@ public class GlobalMatchSqlite {
 	}
 
 	public void processInputFiles(int step, String prefix, String suffix) {
+		requireSeed();
 		String fullName = null;
 		tempMessage = "Step " + step + ": reading input files from: " + inputDir;
 		writeLog(logBegin, tempMessage, true);
@@ -593,6 +594,7 @@ public class GlobalMatchSqlite {
 
 	// step 2 run match rules as indicated
 	public void runMatchRules(int step, List<Integer> ruleList) {
+		requireSeed();
 		tempMessage = "Step " + step + ": Run patient match rule sequence " + ruleList;
 		writeLog(logBegin, tempMessage, true);
 		Integer currGlobalId = globalId.get(); // get (but don't increment) current global Id
@@ -604,7 +606,7 @@ public class GlobalMatchSqlite {
 		patGlobalIdMap = new HashMap<Integer, Set<Integer>>(750000, 0.90f); //declare initial capacity and load factor
 		patGlobalIdMapLink = new HashMap<Integer, Integer>(750000, 0.90f); //declare initial capacity and load factor
 
-		String part = "the Global ID reset";
+		String part = "the Global ID reset, so the IDs of the earlier match are still in the database";
 		try {
 			resetGlobalIds(); // go reset globalIds in GlobalMatch to 0
 			part = "the ID step for alias patients";
@@ -680,8 +682,6 @@ public class GlobalMatchSqlite {
 				default:
 				}
 				writeLog(logInfo, "finished Match Rule " + currentRule, true);
-				//System.out.println("matching pats:");
-				//patGlobalIdMap.forEach((k, v) -> System.out.println((k + ":" + v)));	// print out - Java 8
 			}
 
 			part = "the ID step for matched patients";
@@ -694,9 +694,6 @@ public class GlobalMatchSqlite {
 		}
 
 		writeAtomicIntegerSeed(); // go save current value of next globalId
-
-		//if (db != null) {				// don't close to allow multiple runs of match rules
-		//	try {db.close();} catch (SQLException e) { /* ignored */} }
 	}
 
 	public void resetGlobalIds() throws SQLException {
@@ -1981,9 +1978,6 @@ public class GlobalMatchSqlite {
 		Properties prop = new Properties();
 		try (InputStream input = new FileInputStream(configFilePath)) {
 			prop.load(input);
-			//prop.load(new FileInputStream(configFile));
-
-			//configFileDir = prop.getProperty("ConfigFilesDirectory");
 			inputDir = prop.getProperty("InputFilesDirectory");
 			inputDir = changeDirectorySeparator(inputDir); // change file separator if Windows
 			inputDir = inputDir.replaceFirst(PROJECT_ROOT, projRoot);
@@ -2050,21 +2044,35 @@ public class GlobalMatchSqlite {
 	}
 
 	public void readAtomicIntegerSeed() {
+		seedReadError = null;
+		seedReadCause = null;
+		globalId = null;
 		File fileIn = new File(atomicIntegerPath);
 		try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(fileIn)))) {
-			String line = null;
-			while ((line = br.readLine()) != null) {
-				atomicIntegerSeed = Integer.valueOf(line.substring(0, line.indexOf(delimPipe)).trim());
-				globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
-				break; // only 1 line in file so exit loop
-			}
-		} catch (UnsupportedEncodingException e) {
-			e.printStackTrace();
-		} catch (FileNotFoundException e) {
-			e.printStackTrace();
-		} catch (IOException e) {
-			e.printStackTrace();
+			String line = br.readLine();
+			if (line == null || line.trim().isEmpty()) { throw new IOException("seed file is empty"); }
+			int pipeIndex = line.indexOf(delimPipe);
+			if (pipeIndex < 0) { throw new IllegalArgumentException("missing '" + delimPipe + "' in seed line"); }
+			atomicIntegerSeed = Integer.valueOf(line.substring(0, pipeIndex).trim());
+			globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
+		} catch (IOException | RuntimeException e) {
+			seedReadError = "seed file step failed for file " + atomicIntegerPath + ": " + e;
+			seedReadCause = e;
 		}
+	}
+
+	private void applySeedOverride(int idSeed) {
+		if (idSeed > 0) { // if user value passed in, override config global id seed
+			atomicIntegerSeed = idSeed;
+			globalId = new AtomicInteger(atomicIntegerSeed);
+			seedReadError = null;
+			seedReadCause = null;
+			seedFromOverride = true;
+		}
+	}
+
+	private void requireSeed() {
+		if (seedReadError != null) { throw stepFailed(seedReadError, seedReadCause); }
 	}
 
 	public void writeAtomicIntegerSeed() {
@@ -2085,13 +2093,13 @@ public class GlobalMatchSqlite {
 
 	// generate report
 	public void createReport1(String site) {
-		if (db == null) {
-			connectDb(); // connect to database if no connection yet
-		}
+		requireSeed();
+		if (db == null) { connectDb(); }
 		String tempFileName = reportFileName + site + "-" + dateTimeNowHL7() + ".txt";
 		String report1File = makeFilePath(outputDir, tempFileName);
 		Path unfinished = Paths.get(report1File + ".tmp"); // gets the report name only when complete
 		try {
+			checkSeedCoversDatabase();
 			checkAllRowsHaveGlobalId();
 			List<String> exclusionPats = assignExclusionGlobalIds(site);
 
@@ -2111,6 +2119,22 @@ public class GlobalMatchSqlite {
 		}
 	}
 
+	/** Stops if the database already holds a Global ID higher than the run's last used ID. */
+	private void checkSeedCoversDatabase() throws SQLException {
+		try (PreparedStatement stmt = db.prepareStatement("SELECT COALESCE(MAX(globalId), 0) FROM GlobalMatch");
+				ResultSet rs = stmt.executeQuery()) {
+			rs.next();
+			int highestId = rs.getInt(1);
+			int lastUsedId = globalId.get();
+			if (highestId > lastUsedId) {
+				String msg = "report step failed: highest Global ID in GlobalMatch (" + highestId
+						+ ") is higher than the last used ID (" + lastUsedId + ")"
+						+ (seedFromOverride ? "; the --seed value is too low" : "") + ". Run the match step again.";
+				throw stepFailed(msg, null);
+			}
+		}
+	}
+
 	/** A row with no Global ID shows that the match step did not finish. */
 	private void checkAllRowsHaveGlobalId() throws SQLException {
 		String sql = "SELECT COUNT(*) FROM GlobalMatch WHERE globalId = 0 OR globalId IS NULL";
@@ -2127,26 +2151,16 @@ public class GlobalMatchSqlite {
 
 	/** Gives each excluded patient a Global ID, and returns their report lines. */
 	private List<String> assignExclusionGlobalIds(String site) throws SQLException {
-		String sql0;
 		ArrayList<String> exclusionPats = new ArrayList<String>();
-		// get ExclusionPatients list and give each a globalId
-		if (site.equalsIgnoreCase("All")) {
-			sql0 = "SELECT siteId,projectId,pidhash FROM ExclusionPatients";
-		} else {
-			sql0 = "SELECT siteId,projectId,pidhash FROM ExclusionPatients WHERE siteId = '" + site + "'";
-		}
-		try (PreparedStatement stmt0 = db.prepareStatement(sql0)) {
-			stmt0.setFetchSize(1000); //number of rows to be fetched when needed
-			ResultSet rs0 = stmt0.executeQuery();
+		String sql0 = site.equalsIgnoreCase("All")
+				? "SELECT siteId,projectId,pidhash FROM ExclusionPatients"
+				: "SELECT siteId,projectId,pidhash FROM ExclusionPatients WHERE siteId = '" + site + "'";
+		try (PreparedStatement stmt0 = db.prepareStatement(sql0);
+				ResultSet rs0 = stmt0.executeQuery()) {
 			while (rs0.next()) {
 				Integer nextGlobalId = globalId.incrementAndGet(); // assign next global id
-				String currSite = rs0.getString("siteId"); // format same as below
-				String currProj = rs0.getString("projectId");
-				String currPid = rs0.getString("pidhash");
-				exclusionPats.add(currSite + "," + currProj + "," + currPid + "," + Integer.toString(nextGlobalId));
-			}
-			if (rs0 != null) {
-				rs0.close();
+				exclusionPats.add(rs0.getString("siteId") + "," + rs0.getString("projectId") + ","
+						+ rs0.getString("pidhash") + "," + Integer.toString(nextGlobalId));
 			}
 			writeAtomicIntegerSeed(); // go save current value of next globalId
 		}
@@ -2154,37 +2168,21 @@ public class GlobalMatchSqlite {
 	}
 
 	private void writeReport(String site, List<String> exclusionPats, Path file) throws SQLException, IOException {
-		String sql1;
 		int lineCount = 0;
-		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file.toFile())))) {
-
-			if (!site.equalsIgnoreCase("All")) {
-				sql1 = "SELECT * FROM report1 WHERE siteId = '" + site + "'";
-			} else {
-				sql1 = "SELECT * FROM report1";
+		String sql1 = site.equalsIgnoreCase("All")
+				? "SELECT * FROM report1"
+				: "SELECT * FROM report1 WHERE siteId = '" + site + "'";
+		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file.toFile())));
+				PreparedStatement stmt1 = db.prepareStatement(sql1);
+				ResultSet rs1 = stmt1.executeQuery()) {
+			while (rs1.next()) {
+				lineCount++;
+				if (lineCount == 1) { out.println("siteId,projectId,pathash,globalId"); }
+				out.println(rs1.getString("siteId") + "," + rs1.getString("projectId") + ","
+						+ rs1.getString("pidhash") + "," + rs1.getInt("globalId"));
 			}
-			try (PreparedStatement stmt1 = db.prepareStatement(sql1)) {
-				stmt1.setFetchSize(1000); //number of rows to be fetched when needed
-				ResultSet rs1 = stmt1.executeQuery();
-				while (rs1.next()) {
-					lineCount++;
-					if (lineCount == 1) { // print header as first line
-						out.println("siteId,projectId,pathash,globalId");
-					}
-					out.println(rs1.getString("siteId") + "," + rs1.getString("projectId") + ","
-							+ rs1.getString("pidhash") + "," + rs1.getInt("globalId"));
-				}
-				if (rs1 != null) {
-					rs1.close();
-				}
-
-				for (String line : exclusionPats) { // add on excluded pats at end
-					out.println(line);
-				}
-			}
-			if (out.checkError()) { // PrintWriter keeps its errors to itself
-				throw new IOException("the report was not written");
-			}
+			for (String line : exclusionPats) { out.println(line); }
+			if (out.checkError()) { throw new IOException("the report was not written"); }
 		}
 	}
 
@@ -2381,10 +2379,7 @@ public class GlobalMatchSqlite {
 			}
 		}
 
-		if (tempAtomicIntegerSeed > 0) { // if user value passed in, override config global id seed
-			atomicIntegerSeed = tempAtomicIntegerSeed;
-			globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
-		}
+		gms.applySeedOverride(tempAtomicIntegerSeed);
 
 		try {
 			if (processStep == 1) {
@@ -2406,10 +2401,7 @@ public class GlobalMatchSqlite {
 		}
 
 		if (db != null) {
-			try {
-				db.close(); // close database
-			} catch (SQLException e) {
-				/* ignored */}
+			try { db.close(); } catch (SQLException e) { /* ignored */ }
 		}
 	}
 }
