@@ -17,6 +17,8 @@
         <maven.surefire.version>3.7.0</maven.surefire.version>
         <commons.io.version>2.22.0</commons.io.version>
         <javafx.version>27.0.1.1</javafx.version>
+        <!-- Folder that holds the liblinkjacrypto library for the tests. -->
+        <native.lib.dir>${project.basedir}/lib</native.lib.dir>
     </properties>
 
     <!--
@@ -148,6 +150,13 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${maven.surefire.version}</version>
+                <configuration>
+                    <!-- Specify the library path to include the liblinkjacrypto library -->
+                    <argLine>
+                        "-Djava.library.path=${native.lib.dir}"
+                        --enable-native-access=ALL-UNNAMED
+                    </argLine>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

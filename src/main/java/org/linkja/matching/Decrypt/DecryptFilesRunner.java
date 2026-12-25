@@ -3,6 +3,8 @@ package org.linkja.matching.Decrypt;
 import java.io.*;
 import java.nio.file.FileSystems;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 
 public class DecryptFilesRunner {
   private static final String PROGRAM_NAME = "Linkja Matching - Decrypt Utility";
@@ -75,23 +77,35 @@ public class DecryptFilesRunner {
       }
     });
 
+    if (fileList == null) {
+      System.out.println(String.format("Unable to read the input folder %s. Make sure that --directory is the project folder and that it holds data/input.", inputDirectory.getAbsolutePath()));
+      System.exit(1);
+    }
+
     File privateKeyFile = Paths.get(projectDirectory.getAbsolutePath(), decryptionKeyName).toFile();
+    List<String> failures = new ArrayList<>();
     for (File file : fileList) {
-      String printableFilePath = file.getAbsolutePath();
-      System.out.printf("Processing %s\r\n", printableFilePath);
+      System.out.printf("Processing %s\r\n", file.getAbsolutePath());
       try {
         DecryptFiles.decrypt(file, privateKeyFile, encryptedFileSuffix);
       }
-      catch (FileNotFoundException fnfe) {
-        System.out.println(String.format("Unable to find the file %s.  We will proceed with the next file", printableFilePath));
-        System.out.println(fnfe.getMessage());
-        fnfe.printStackTrace();
-      }
       catch (Exception exc) {
-        System.out.println(String.format("We encountered an exception when processing %s", printableFilePath));
-        System.out.println(exc.getMessage());
-        exc.printStackTrace();
+        // The message starts with the path of the file. We proceed with the next file.
+        String failure = exc.getMessage();
+        File csvFile = DecryptFiles.csvPath(file, encryptedFileSuffix).toFile();
+        if (csvFile.exists()) {
+          failure += String.format("%n  An older CSV file is there, and this run did not change it: %s", csvFile.getAbsolutePath());
+        }
+        failures.add(failure);
       }
+    }
+
+    if (!failures.isEmpty()) {
+      System.out.println(String.format("Decryption failed for %d of %d files. This run wrote no CSV file for these files:", failures.size(), fileList.length));
+      for (String failure : failures) {
+        System.out.println(failure);
+      }
+      System.exit(1);
     }
   }
 

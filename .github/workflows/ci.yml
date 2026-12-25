@@ -14,15 +14,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The C library fixes for OpenSSL 3 are on linkja-crypto develop only.
+      - uses: actions/checkout@v7
+        with:
+          repository: MRAIA-ORG/linkja-crypto
+          ref: develop
+          path: linkja-crypto
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '25'
           cache: maven
 
+      - name: Install OpenSSL 3 and CMake
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev cmake
+
+      # The tests call only revertSecureHash and the RSA functions, so the public build is enough.
+      - name: Compile the public build of the C library
+        working-directory: linkja-crypto
+        run: |
+          cmake . -DINCLUDE_SECRETS=OFF -DCMAKE_BUILD_TYPE=Release
+          make linkjacrypto
+
       # Compiles, runs the tests and packages.
-      - name: Package linkja-matching
-        run: mvn -B package
+      - name: Test and package linkja-matching
+        run: mvn -B verify -Dnative.lib.dir="$GITHUB_WORKSPACE/linkja-crypto/target"
 
       # Fail if the profile picked the wrong platform: the Linux jar must hold the Linux JavaFX native.
       - name: Check the jar holds Linux JavaFX

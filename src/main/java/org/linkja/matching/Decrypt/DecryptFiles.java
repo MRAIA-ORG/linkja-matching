@@ -4,31 +4,56 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
 import org.linkja.core.EncryptedHashFileMetadata;
 import org.linkja.core.LinkjaException;
-import org.linkja.core.crypto.AesEncryptParameters;
-import org.linkja.crypto.AesResult;
 import org.linkja.crypto.Library;
 
 import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 
 public class DecryptFiles {
   private static final int HASH_BLOCK_SIZE = 64;  // 32 bytes per SHA-256, x2 as byte representation
+  // The load step reads each .csv file in the folder. So the rows go to a file with a different ending first.
+  private static final String PARTIAL_FILE_SUFFIX = ".part";
 
+  /**
+   * Writes the CSV file of one encrypted hash file. The CSV file appears only when the full file is good.
+   * Each error message starts with the path of the encrypted file.
+   */
   public static void decrypt(File encryptedFile, File privateKeyFile, String encryptedFileSuffix) throws LinkjaException, IOException {
       String printableFilePath = encryptedFile.getAbsolutePath();
-      FileInputStream fileInStream = new FileInputStream(encryptedFile);
-      BufferedInputStream inputStream = new BufferedInputStream(fileInStream);
+      Path csvPath = csvPath(encryptedFile, encryptedFileSuffix);
+      Path partialPath = Paths.get(csvPath + PARTIAL_FILE_SUFFIX);
+      try {
+        try (BufferedInputStream inputStream = new BufferedInputStream(new FileInputStream(encryptedFile));
+             CSVPrinter csvPrinter = new CSVPrinter(Files.newBufferedWriter(partialPath), CSVFormat.DEFAULT)) {
+          writeRows(inputStream, privateKeyFile, csvPrinter);
+        }
+        Files.move(partialPath, csvPath, StandardCopyOption.REPLACE_EXISTING);
+      }
+      catch (LinkjaException | IOException | RuntimeException exc) {
+        throw new LinkjaException(String.format("%s: %s", printableFilePath, exc.getMessage()));
+      }
+      finally {
+        Files.deleteIfExists(partialPath);
+      }
+  }
 
+  /** The path of the CSV file that decrypt writes for an encrypted file. */
+  static Path csvPath(File encryptedFile, String encryptedFileSuffix) {
+      return Paths.get(encryptedFile.getAbsolutePath().replace(encryptedFileSuffix, ".csv"));
+  }
+
+  private static void writeRows(BufferedInputStream inputStream, File privateKeyFile, CSVPrinter csvPrinter) throws LinkjaException, IOException {
       // First pull out the header information.  The metadata class handles a lot of the validation checks, but we will
       // still assert any of the assumptions we have here for documentation purposes.
       EncryptedHashFileMetadata metadata = EncryptedHashFileMetadata.read(inputStream, privateKeyFile);
       if (metadata == null) {
-        System.out.println(String.format("We failed to read the file metadata for %s - it may be invalid", printableFilePath));
+        throw new LinkjaException("we failed to read the file metadata - it may be invalid");
       }
 
-      BufferedWriter writer = Files.newBufferedWriter(Paths.get(encryptedFile.getAbsolutePath().replace(encryptedFileSuffix, ".csv")));
-      CSVPrinter csvPrinter = new CSVPrinter(writer, CSVFormat.DEFAULT);
       csvPrinter.print("siteid");
       csvPrinter.print("projectid");
       csvPrinter.print("PIDHASH");
@@ -44,31 +69,30 @@ public class DecryptFiles {
       csvPrinter.print(metadata.getProjectId().trim());
 
       // Note that inputStream will have progressed as we read out the metadata.  At this point we can just read fixed-size
-      // blocks from the input stream and begin the decryption process.  The assumption of course is that they represent
-      // the full SHA-256 block.
+      // blocks from the input stream and begin the decryption process.
       long expectedBlocks = metadata.getNumHashColumns() * metadata.getNumHashRows();
       long readBlocks = 0;
       long rowCounter = 1;
       int tokenCounter = 1;
-      boolean eof = false;
-      while (!eof) {
-        byte[] data = new byte[HASH_BLOCK_SIZE];
-        int dataSize = inputStream.read(data, 0, HASH_BLOCK_SIZE);
+      byte[] data = new byte[HASH_BLOCK_SIZE];
+      while (true) {
+        int dataSize = inputStream.readNBytes(data, 0, HASH_BLOCK_SIZE);
+        if (dataSize == 0) {
+          break;
+        }
         if (dataSize != HASH_BLOCK_SIZE) {
-          eof = true;
-          continue;
+          throw new LinkjaException(String.format("the file ends with a part of a block (%d of %d bytes after block %d)",
+            dataSize, HASH_BLOCK_SIZE, readBlocks));
         }
 
         readBlocks++;
 
-        // If both the tag and data start with 0s, that indicates they are empty blocks and that this particular hash
-        // is empty.  We will skip trying to decrypt it.
-        if (data[0] == 0x00) {
+        if (isEmptyBlock(data, readBlocks)) {
           csvPrinter.print("");
         }
         else {
           csvPrinter.print(Library.revertSecureHash(
-            new String(data), metadata.getSessionKey(), Long.toString(rowCounter), Integer.toString(tokenCounter)).toUpperCase());
+            new String(data, StandardCharsets.US_ASCII), metadata.getSessionKey(), Long.toString(rowCounter), Integer.toString(tokenCounter)).toUpperCase());
         }
 
         tokenCounter++;
@@ -86,10 +110,33 @@ public class DecryptFiles {
         }
       }
 
-      csvPrinter.close(true);
-
       if (readBlocks != expectedBlocks) {
-        throw new LinkjaException(String.format("Expected %d data blocks but read %d", expectedBlocks, readBlocks));
+        throw new LinkjaException(String.format("expected %d data blocks but read %d", expectedBlocks, readBlocks));
       }
+  }
+
+  /**
+   * A good block is 64 zero bytes (an empty value) or 64 hex characters. The check is here, before the library call,
+   * because some releases of the library give an empty value for a bad block and no error.
+   *
+   * @return true for an empty value, false for a block of hex characters
+   */
+  private static boolean isEmptyBlock(byte[] block, long blockNumber) throws LinkjaException {
+      int zeroBytes = 0;
+      int hexCharacters = 0;
+      for (byte value : block) {
+        if (value == 0x00) {
+          zeroBytes++;
+        }
+        else if (Character.digit(value, 16) >= 0) {
+          hexCharacters++;
+        }
+      }
+
+      if (zeroBytes != block.length && hexCharacters != block.length) {
+        throw new LinkjaException(String.format("block %d is not %d hex characters or %d zero bytes",
+          blockNumber, block.length, block.length));
+      }
+      return zeroBytes == block.length;
   }
 }
