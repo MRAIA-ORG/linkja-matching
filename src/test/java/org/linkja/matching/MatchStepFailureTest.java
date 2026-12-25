@@ -29,11 +29,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Makes the match step and the report step fail on invented hash values, and
- * checks that the run stops with an error. Each run is a child process, to read
- * its exit code.
+ * Runs the steps on invented hash values, and checks that a failed step stops
+ * the run with an error. Each run is a child process, to read its exit code.
  *
- * The rows go straight into GlobalMatch, so that no test waits for a load.
+ * Most rows go straight into GlobalMatch, so that few tests wait for a load.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class MatchStepFailureTest {
@@ -66,10 +65,15 @@ class MatchStepFailureTest {
 		Files.createDirectories(data.resolve("output"));
 		Path db = data.resolve("matching.db");
 		Path config = Files.createDirectories(projectRoot.resolve("config"));
-		Files.writeString(config.resolve("global-match.properties"),
-				"InputFilesDirectory=%ProjectRoot%/data/input\nOutputFilesDirectory=%ProjectRoot%/data/output\n"
-						+ "ProcessedFilesDirectory=%ProjectRoot%/data/processed\nDbDirectory=%ProjectRoot%/data/\n"
-						+ "DbName=matching.db\nInputFileNamePrefix=hashes\nInputFileNameSuffix=.csv\nMatchingRules=0\n");
+		Files.write(config.resolve("global-match.properties"), List.of(
+				"InputFilesDirectory=%ProjectRoot%/data/input",
+				"OutputFilesDirectory=%ProjectRoot%/data/output",
+				"ProcessedFilesDirectory=%ProjectRoot%/data/processed",
+				"DbDirectory=%ProjectRoot%/data/",
+				"DbName=matching.db",
+				"InputFileNamePrefix=hashes",
+				"InputFileNameSuffix=.csv",
+				"MatchingRules=0"));
 		Files.write(config.resolve("global-match-globalId.txt"), List.of(SEED));
 		createSchema(db);
 		return db;
@@ -176,14 +180,17 @@ class MatchStepFailureTest {
 		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
 		seedFile.toFile().setWritable(false);
 		assumeFalse(Files.isWritable(seedFile), "this user can write every file");
+
 		Run match = run("--match", "3");
 		seedFile.toFile().setWritable(true);
 		Run report = run("--report", "All");
-		assertNotEquals(0, match.exitCode(), match.console());
-		assertStopped(report, "report step failed", "Run the match step again");
-		assertNoReport();
-		assertEquals(List.of(SEED), Files.readAllLines(seedFile), "the seed file changed");
-		assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'"));
+
+		assertAll(
+				() -> assertNotEquals(0, match.exitCode(), match.console()),
+				() -> assertStopped(report, "report step failed", "Run the match step again"),
+				() -> assertNoReport(),
+				() -> assertEquals(List.of(SEED), Files.readAllLines(seedFile), "the seed file changed"),
+				() -> assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'")));
 	}
 
 	@Test
@@ -195,12 +202,15 @@ class MatchStepFailureTest {
 		Run match = run("--match", "3");
 		assertEquals(0, match.exitCode(), match.console());
 		List<String> savedSeed = Files.readAllLines(seedFile);
+
 		Run report = run("--report", "All", "--seed", "1");
-		assertStopped(report, "report step failed", "Run the match step again");
-		assertStopped(report, "report step failed", "too low");
-		assertNoReport();
-		assertEquals(savedSeed, Files.readAllLines(seedFile), "the seed file changed");
-		assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'"));
+
+		assertAll(
+				() -> assertStopped(report, "report step failed", "Run the match step again"),
+				() -> assertStopped(report, "report step failed", "too low"),
+				() -> assertNoReport(),
+				() -> assertEquals(savedSeed, Files.readAllLines(seedFile), "the seed file changed"),
+				() -> assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'")));
 	}
 
 	@Test
@@ -210,26 +220,32 @@ class MatchStepFailureTest {
 		insert(0, "P3", "b");
 		seedFile.toFile().setWritable(false);
 		assumeFalse(Files.isWritable(seedFile), "this user can write every file");
-		assertNotEquals(0, run("--match", "3").exitCode());
+
+		Run failedMatch = run("--match", "3");
+		assertNotEquals(0, failedMatch.exitCode(), failedMatch.console());
 		seedFile.toFile().setWritable(true);
+
 		Run repairedMatch = run("--match", "3");
 		Run repairedReport = run("--report", "All");
+
 		Path cleanDb = createProjectAt(cleanRoot);
 		insertAt(cleanDb, 0, "P1", "a");
 		insertAt(cleanDb, 0, "P2", "a");
 		insertAt(cleanDb, 0, "P3", "b");
 		Run cleanMatch = runAt(cleanRoot, "--match", "3");
 		Run cleanReport = runAt(cleanRoot, "--report", "All");
+
 		List<String> repairedLines = Files.readAllLines(reports().get(0));
 		List<String> cleanLines;
 		try (Stream<Path> files = Files.list(cleanRoot.resolve("data/output"))) {
 			cleanLines = Files.readAllLines(files.findFirst().orElseThrow());
 		}
-		assertEquals(0, repairedMatch.exitCode(), repairedMatch.console());
-		assertEquals(0, repairedReport.exitCode(), repairedReport.console());
-		assertEquals(0, cleanMatch.exitCode(), cleanMatch.console());
-		assertEquals(0, cleanReport.exitCode(), cleanReport.console());
-		assertEquals(cleanLines, repairedLines);
+		assertAll(
+				() -> assertEquals(0, repairedMatch.exitCode(), repairedMatch.console()),
+				() -> assertEquals(0, repairedReport.exitCode(), repairedReport.console()),
+				() -> assertEquals(0, cleanMatch.exitCode(), cleanMatch.console()),
+				() -> assertEquals(0, cleanReport.exitCode(), cleanReport.console()),
+				() -> assertEquals(cleanLines, repairedLines));
 	}
 
 	@Test
@@ -237,7 +253,9 @@ class MatchStepFailureTest {
 		insert(5, "P1", "a");
 		sql("CREATE TRIGGER refuse_reset BEFORE UPDATE ON GlobalMatch WHEN NEW.globalId = 0 "
 				+ "BEGIN SELECT RAISE(ABORT, 'reset refused by the test'); END");
+
 		Run run = run("--match", "3");
+
 		assertAll(
 				() -> assertStopped(run, "match step failed in the Global ID reset", "IDs of the earlier match"),
 				() -> assertEquals(5, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P1'")));
@@ -257,16 +275,19 @@ class MatchStepFailureTest {
 				"siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10",
 				"001,Test,P1,a,b,c,d,e,f,g,h,i,j"));
 		insert(0, "P2", "a");
+
 		Run load = run("--load");
 		Run match = run("--match", "3");
 		Run report = run("--report", "All");
-		assertStopped(load, "global-match-globalId.txt", "seed file");
-		assertTrue(Files.exists(inputFile), "input file was moved");
-		assertEquals(0, queryInt("SELECT COUNT(*) FROM InclusionPatients"));
-		assertStopped(match, "global-match-globalId.txt", "seed file");
-		assertEquals(0, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P2'"));
-		assertStopped(report, "global-match-globalId.txt", "seed file");
-		assertNoReport();
+
+		assertAll(
+				() -> assertStopped(load, "global-match-globalId.txt", "seed file"),
+				() -> assertTrue(Files.exists(inputFile), "input file was moved"),
+				() -> assertEquals(0, queryInt("SELECT COUNT(*) FROM InclusionPatients")),
+				() -> assertStopped(match, "global-match-globalId.txt", "seed file"),
+				() -> assertEquals(0, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P2'")),
+				() -> assertStopped(report, "global-match-globalId.txt", "seed file"),
+				() -> assertNoReport());
 	}
 
 	@Test
@@ -275,7 +296,9 @@ class MatchStepFailureTest {
 		insert(5, "P2", "a");
 		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
 		Files.delete(seedFile);
+
 		Run report = run("--report", "All", "--seed", "5");
+
 		assertAll(
 				() -> assertEquals(0, report.exitCode(), report.console()),
 				() -> assertEquals(4, Files.readAllLines(reports().get(0)).size()),
@@ -290,12 +313,15 @@ class MatchStepFailureTest {
 				"001,Test,P1,a,b,c,d,e,f,g,h,i,j"));
 		Run load = runClass(LoadWindowProbe.class.getName(), root, root.toString());
 		assertEquals(0, load.exitCode(), load.console());
-		assertEquals(1, queryInt("SELECT COUNT(*) FROM GlobalMatch"));
-		assertTrue(Files.notExists(seedFile));
+		assertAll(
+				() -> assertEquals(1, queryInt("SELECT COUNT(*) FROM GlobalMatch")),
+				() -> assertTrue(Files.notExists(seedFile)));
 	}
 
 	static final class LoadWindowProbe {
-		public static void main(String[] args) { new GlobalMatchSqlite(args[0], 0).processInputFiles(1, "hashes", ".csv"); }
+		public static void main(String[] args) {
+			new GlobalMatchSqlite(args[0], 0).processInputFiles(1, "hashes", ".csv");
+		}
 	}
 
 	private void insert(int globalId, String pidhash, String hash1) throws SQLException {
@@ -382,7 +408,8 @@ class MatchStepFailureTest {
 
 	private int queryInt(String query) throws SQLException {
 		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database);
-				Statement s = db.createStatement(); ResultSet rs = s.executeQuery(query)) {
+				Statement s = db.createStatement();
+				ResultSet rs = s.executeQuery(query)) {
 			rs.next();
 			return rs.getInt(1);
 		}
@@ -394,7 +421,9 @@ class MatchStepFailureTest {
 			ddl = new String(in.readAllBytes(), StandardCharsets.UTF_8);
 		}
 		for (String statement : ddl.split(";")) {
-			if (statement.trim().startsWith("CREATE")) { sqlAt(dbPath, statement); }
+			if (statement.trim().startsWith("CREATE")) {
+				sqlAt(dbPath, statement);
+			}
 		}
 	}
 }

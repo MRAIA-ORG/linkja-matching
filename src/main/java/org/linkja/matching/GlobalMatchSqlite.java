@@ -4,14 +4,12 @@ import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.FileWriter;
 import java.io.FilenameFilter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
-import java.io.UnsupportedEncodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -85,7 +83,6 @@ public class GlobalMatchSqlite {
 	//private static int exceptFlagIdx = 13;
 	private static int recordsToSkip = 1;
 	private static AtomicInteger globalId;
-	private static int atomicIntegerSeed;
 	private static String atomicIntegerPath;
 	private static SeedCheck.State seedState;
 	private static final String atomicIntegerFile = "global-match-globalId.txt";
@@ -142,7 +139,11 @@ public class GlobalMatchSqlite {
 		inputFileNamePrefix = "";
 		inputFileNameSuffix = "";
 		readConfig(configRootPath); // read config file and assign local variables
-		if (idSeed > 0) { seedState = SeedCheck.override(seedState, idSeed); globalId = seedState.globalId(); }
+
+		if (idSeed > 0) { // if user value passed in, override config global id seed
+			seedState = SeedCheck.override(seedState, idSeed);
+			globalId = seedState.globalId(); // set base Global id
+		}
 	}
 
 	private String changeDirectorySeparator(String filePath) {
@@ -2053,7 +2054,9 @@ public class GlobalMatchSqlite {
 	}
 
 	private void requireSeed() {
-		if (seedState != null && seedState.error() != null) { throw stepFailed(seedState.error(), seedState.cause()); }
+		if (seedState != null && seedState.error() != null) {
+			throw stepFailed(seedState.error(), seedState.cause());
+		}
 	}
 
 	public void writeAtomicIntegerSeed() {
@@ -2083,7 +2086,9 @@ public class GlobalMatchSqlite {
 		Path unfinished = Paths.get(report1File + ".tmp"); // gets the report name only when complete
 		try {
 			String seedError = SeedCheck.checkDatabase(db, seedState, globalId.get());
-			if (seedError != null) { throw stepFailed(seedError, null); }
+			if (seedError != null) {
+				throw stepFailed(seedError, null);
+			}
 			checkAllRowsHaveGlobalId();
 			List<String> exclusionPats = assignExclusionGlobalIds(site);
 
@@ -2373,7 +2378,10 @@ public class GlobalMatchSqlite {
 			}
 		}
 
-		if (tempAtomicIntegerSeed > 0) { seedState = SeedCheck.override(seedState, tempAtomicIntegerSeed); globalId = seedState.globalId(); }
+		if (tempAtomicIntegerSeed > 0) { // if user value passed in, override config global id seed
+			seedState = SeedCheck.override(seedState, tempAtomicIntegerSeed);
+			globalId = seedState.globalId(); // set base Global id
+		}
 
 		try {
 			if (processStep == 1) {
