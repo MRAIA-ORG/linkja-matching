@@ -1,10 +1,17 @@
 package org.linkja.matching.Decrypt;
 
+import org.linkja.core.EncryptedHashFileMetadata;
+import org.linkja.core.LinkjaException;
+
 import java.io.*;
 import java.nio.file.FileSystems;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 public class DecryptFilesRunner {
   private static final String PROGRAM_NAME = "Linkja Matching - Decrypt Utility";
@@ -82,30 +89,78 @@ public class DecryptFilesRunner {
       System.exit(1);
     }
 
+    Arrays.sort(fileList);
     File privateKeyFile = Paths.get(projectDirectory.getAbsolutePath(), decryptionKeyName).toFile();
     List<String> failures = new ArrayList<>();
+    List<File> readableFiles = new ArrayList<>();
+    Map<String, List<String>> signatureGroups = new LinkedHashMap<>();
+
     for (File file : fileList) {
+      try {
+        String signature = readSignature(file, privateKeyFile);
+        signatureGroups.computeIfAbsent(signature, ignored -> new ArrayList<>()).add(file.getName());
+        readableFiles.add(file);
+      }
+      catch (Exception exc) {
+        failures.add(formatFailure(file, encryptedFileSuffix, exc.getMessage()));
+      }
+    }
+
+    if (signatureGroups.size() > 1) {
+      printFailures(failures, fileList.length);
+      System.out.println("The groups of hash files used different library secrets. This run wrote no CSV file.");
+      System.out.println("Each site can compare the signature that linkja-hashing --version prints.");
+      int groupNumber = 1;
+      for (List<String> group : signatureGroups.values()) {
+        System.out.println(String.format("Group %d: %s", groupNumber++, String.join(", ", group)));
+      }
+      System.exit(1);
+    }
+
+    for (File file : readableFiles) {
       System.out.printf("Processing %s\r\n", file.getAbsolutePath());
       try {
         DecryptFiles.decrypt(file, privateKeyFile, encryptedFileSuffix);
       }
       catch (Exception exc) {
         // The message starts with the path of the file. We proceed with the next file.
-        String failure = exc.getMessage();
-        File csvFile = DecryptFiles.csvPath(file, encryptedFileSuffix).toFile();
-        if (csvFile.exists()) {
-          failure += String.format("%n  An older CSV file is there, and this run did not change it: %s", csvFile.getAbsolutePath());
-        }
-        failures.add(failure);
+        failures.add(formatFailure(file, encryptedFileSuffix, exc.getMessage()));
       }
     }
 
     if (!failures.isEmpty()) {
-      System.out.println(String.format("Decryption failed for %d of %d files. This run wrote no CSV file for these files:", failures.size(), fileList.length));
-      for (String failure : failures) {
-        System.out.println(failure);
-      }
+      printFailures(failures, fileList.length);
       System.exit(1);
+    }
+  }
+
+  private static String readSignature(File file, File privateKeyFile) throws LinkjaException, IOException {
+    try (BufferedInputStream inputStream = new BufferedInputStream(new FileInputStream(file))) {
+      EncryptedHashFileMetadata metadata = EncryptedHashFileMetadata.read(inputStream, privateKeyFile);
+      if (metadata == null) {
+        throw new LinkjaException("we failed to read the file metadata - it may be invalid");
+      }
+      return Objects.toString(metadata.getCryptoSignature(), "");
+    }
+  }
+
+  private static String formatFailure(File file, String encryptedFileSuffix, String message) {
+    String prefix = file.getAbsolutePath() + ": ";
+    String failure = (message != null && message.startsWith(prefix)) ? message : prefix + message;
+    File csvFile = DecryptFiles.csvPath(file, encryptedFileSuffix).toFile();
+    if (csvFile.exists()) {
+      failure += String.format("%n  An older CSV file is there, and this run did not change it: %s", csvFile.getAbsolutePath());
+    }
+    return failure;
+  }
+
+  private static void printFailures(List<String> failures, int totalFiles) {
+    if (failures.isEmpty()) {
+      return;
+    }
+    System.out.println(String.format("Decryption failed for %d of %d files. This run wrote no CSV file for these files:", failures.size(), totalFiles));
+    for (String failure : failures) {
+      System.out.println(failure);
     }
   }
 
