@@ -157,7 +157,7 @@ public class GlobalMatchSqlite {
 		return now.format(dateTimeformat);
 	}
 
-	public String dateNowFormatted() {
+	public static String dateNowFormatted() {
 		LocalDate now = LocalDate.now(); //Get current date
 		return now.format(DateTimeFormatter.ISO_DATE);
 	}
@@ -1851,6 +1851,11 @@ public class GlobalMatchSqlite {
 		}
 	}
 
+	/** The log file of today, which writeLog appends to. The folder comes from the config file. */
+	static Path logFilePath() {
+		return Paths.get(logFile + dateNowFormatted() + ".txt");
+	}
+
 	public void writeLog(int logLevel, String textMessage, boolean echoConsole) {
 		String firstPart;
 		switch (logLevel) {
@@ -1878,7 +1883,7 @@ public class GlobalMatchSqlite {
 		if (echoConsole) {
 			System.out.println(firstPart + textMessage); // echo to console if requested
 		}
-		String logFile1 = logFile + dateNowFormatted() + ".txt"; // create log file name
+		String logFile1 = logFilePath().toString();
 		String text = timeNowFormatted() + firstPart + textMessage;
 
 		Path path = Paths.get(logFile1);

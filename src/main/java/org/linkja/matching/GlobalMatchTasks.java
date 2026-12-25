@@ -235,7 +235,7 @@ public class GlobalMatchTasks extends Application {
 				//runStatus.textProperty().bind(
 				//		new When(task1.runningProperty().asString().isEqualTo("true")).then("Running")
 				//		.otherwise("Idle"));
-				StepTaskRunner.start(task1, message, runStatus, inputButton, matchButton, reportButton);								// start task in new thread
+				StepTaskRunner.start("load", task1, message, exception, runStatus, inputButton, matchButton, reportButton);								// start task in new thread
 				// end of task1 in separate thread
 			}
 		});
@@ -293,7 +293,7 @@ public class GlobalMatchTasks extends Application {
 					}
 				};
 				//runStatus.textProperty().bind(task2.runningProperty().asString());	// bind run status label for communication
-				StepTaskRunner.start(task2, message, runStatus, inputButton, matchButton, reportButton);
+				StepTaskRunner.start("match", task2, message, exception, runStatus, inputButton, matchButton, reportButton);
 				// end of task2 in separate thread
 			}
 		});
@@ -343,7 +343,7 @@ public class GlobalMatchTasks extends Application {
 					}
 				};
 				//runStatus.textProperty().bind(task3.runningProperty().asString());	// bind run status label for communication
-				StepTaskRunner.start(task3, message, runStatus, inputButton, matchButton, reportButton);
+				StepTaskRunner.start("report", task3, message, exception, runStatus, inputButton, matchButton, reportButton);
 				// end of task3 in separate thread
 			}
 		});
