@@ -3,6 +3,9 @@ package org.linkja.matching.Decrypt;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.linkja.core.EncryptedHashFileMetadata;
 import org.linkja.crypto.Library;
 
@@ -210,6 +213,36 @@ class DecryptFilesTest {
     assertFalse(result.output.contains("sig-b"), result.output);
   }
 
+  @ParameterizedTest
+  @MethodSource("namesWithASeparator")
+  void decryptStopsAtASeparatorInASiteOrProjectName(String field, String separator) throws Exception {
+    String name = "na" + separator + "me";
+    File file = writeHashFile("damaged", field.equals("site ID") ? name : "site1",
+      field.equals("project ID") ? name : "project1");
+
+    Exception error = assertThrows(Exception.class, () -> DecryptFiles.decrypt(file, privateKey, SUFFIX));
+
+    assertTrue(error.getMessage().contains(file.getName()), error.getMessage());
+    assertTrue(error.getMessage().contains(field), error.getMessage());
+    assertFalse(error.getMessage().contains(name), error.getMessage());
+    assertEquals(List.of(PREFIX + "damaged.enc"), inputFileNames());
+  }
+
+  private static Stream<Arguments> namesWithASeparator() {
+    return Stream.of("site ID", "project ID")
+      .flatMap(field -> Stream.of(",", "|", "\"", "\r", "\n").map(separator -> Arguments.of(field, separator)));
+  }
+
+  @Test
+  void anApostropheInASiteOrProjectNameIsAccepted() throws Exception {
+    File file = writeHashFile("good", "o'site", "o'project");
+
+    DecryptFiles.decrypt(file, privateKey, SUFFIX);
+
+    String line = Files.readAllLines(input.resolve(PREFIX + "good.csv")).get(1);
+    assertTrue(line.startsWith("o'site,o'project,"), line);
+  }
+
   private void assertRefusedAtBlock(int blockNumber, byte[] data) throws Exception {
     File file = writeHashFile("damaged", data);
 
@@ -238,14 +271,24 @@ class DecryptFilesTest {
   }
 
   private File writeHashFile(String name, byte[] data, String signature) throws Exception {
+    return writeHashFile(name, "site1", "project1", data, signature);
+  }
+
+  private File writeHashFile(String name, String siteId, String projectId, byte[] data, String signature)
+      throws Exception {
     File file = input.resolve(PREFIX + name + SUFFIX).toFile();
     EncryptedHashFileMetadata metadata = new EncryptedHashFileMetadata(
-      "site1", "project1", 2, 2, Library.generateKey(32), signature);
+      siteId, projectId, 2, 2, Library.generateKey(32), signature);
     try (BufferedOutputStream stream = new BufferedOutputStream(Files.newOutputStream(file.toPath()))) {
       metadata.write(stream, publicKey);
       stream.write(data);
     }
     return file;
+  }
+
+  private File writeHashFile(String name, String siteId, String projectId) throws Exception {
+    return writeHashFile(name, siteId, projectId, blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK),
+      Library.getLibrarySignature());
   }
 
   private File writePem(String name, String type, byte[] der) throws IOException {
