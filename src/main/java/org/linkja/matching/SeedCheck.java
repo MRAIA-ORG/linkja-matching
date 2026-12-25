@@ -32,6 +32,9 @@ final class SeedCheck {
 				throw new IllegalArgumentException("missing '" + delimPipe + "' in seed line");
 			}
 			int seed = Integer.valueOf(line.substring(0, pipeIndex).trim());
+			if (seed < 0) {
+				throw new IllegalArgumentException("seed must be 0 or greater: " + seed);
+			}
 			return new State(new AtomicInteger(seed), null, null, false);
 		} catch (IOException | RuntimeException e) {
 			return new State(null, "seed file step failed for file " + path + ": " + e, e, false);
