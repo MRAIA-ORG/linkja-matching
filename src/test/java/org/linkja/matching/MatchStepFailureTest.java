@@ -181,11 +181,9 @@ class MatchStepFailureTest {
 		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
 		seedFile.toFile().setWritable(false);
 		assumeFalse(Files.isWritable(seedFile), "this user can write every file");
-
 		Run match = run("--match", "3");
 		seedFile.toFile().setWritable(true);
 		Run report = run("--report", "All");
-
 		assertAll(
 				() -> assertNotEquals(0, match.exitCode(), match.console()),
 				() -> assertStopped(report, "report step failed", "Run the match step again"),
@@ -203,9 +201,7 @@ class MatchStepFailureTest {
 		Run match = run("--match", "3");
 		assertEquals(0, match.exitCode(), match.console());
 		List<String> savedSeed = Files.readAllLines(seedFile);
-
 		Run report = run("--report", "All", "--seed", "1");
-
 		assertAll(
 				() -> assertStopped(report, "report step failed", "Run the match step again"),
 				() -> assertStopped(report, "report step failed", "too low"),
@@ -221,21 +217,16 @@ class MatchStepFailureTest {
 		insert(0, "P3", "b");
 		seedFile.toFile().setWritable(false);
 		assumeFalse(Files.isWritable(seedFile), "this user can write every file");
-
-		Run failedMatch = run("--match", "3");
-		assertNotEquals(0, failedMatch.exitCode(), failedMatch.console());
+		assertNotEquals(0, run("--match", "3").exitCode());
 		seedFile.toFile().setWritable(true);
-
 		Run repairedMatch = run("--match", "3");
 		Run repairedReport = run("--report", "All");
-
 		Path cleanDb = createProjectAt(cleanRoot);
 		insertAt(cleanDb, 0, "P1", "a");
 		insertAt(cleanDb, 0, "P2", "a");
 		insertAt(cleanDb, 0, "P3", "b");
 		Run cleanMatch = runAt(cleanRoot, "--match", "3");
 		Run cleanReport = runAt(cleanRoot, "--report", "All");
-
 		List<String> repairedLines = Files.readAllLines(reports().get(0));
 		List<String> cleanLines;
 		try (Stream<Path> files = Files.list(cleanRoot.resolve("data/output"))) {
@@ -254,9 +245,7 @@ class MatchStepFailureTest {
 		insert(5, "P1", "a");
 		sql("CREATE TRIGGER refuse_reset BEFORE UPDATE ON GlobalMatch WHEN NEW.globalId = 0 "
 				+ "BEGIN SELECT RAISE(ABORT, 'reset refused by the test'); END");
-
 		Run run = run("--match", "3");
-
 		assertAll(
 				() -> assertStopped(run, "match step failed in the Global ID reset", "IDs of the earlier match"),
 				() -> assertEquals(5, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P1'")));
@@ -276,11 +265,9 @@ class MatchStepFailureTest {
 				"siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10",
 				"001,Test,P1,a,b,c,d,e,f,g,h,i,j"));
 		insert(0, "P2", "a");
-
 		Run load = run("--load");
 		Run match = run("--match", "3");
 		Run report = run("--report", "All");
-
 		assertAll(
 				() -> assertStopped(load, "global-match-globalId.txt", "seed file"),
 				() -> assertTrue(Files.exists(inputFile), "input file was moved"),
@@ -297,13 +284,23 @@ class MatchStepFailureTest {
 		insert(5, "P2", "a");
 		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
 		Files.delete(seedFile);
-
 		Run report = run("--report", "All", "--seed", "5");
-
 		assertAll(
 				() -> assertEquals(0, report.exitCode(), report.console()),
 				() -> assertEquals(4, Files.readAllLines(reports().get(0)).size()),
 				() -> assertTrue(Files.readString(seedFile).startsWith("6 | ")));
+	}
+
+	@Test
+	void loadButtonInWindowWorksWithNoSeedFile() throws Exception {
+		Files.delete(seedFile);
+		Files.write(root.resolve("data/input/hashes_001.csv"), List.of(
+				"siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10",
+				"001,Test,P1,a,b,c,d,e,f,g,h,i,j"));
+		new GlobalMatchSqlite(root.toString(), 0).processInputFiles(1, "hashes", ".csv");
+		assertAll(
+				() -> assertEquals(1, queryInt("SELECT COUNT(*) FROM GlobalMatch")),
+				() -> assertTrue(Files.notExists(seedFile)));
 	}
 
 	private void insert(int globalId, String pidhash, String hash1) throws SQLException {
@@ -361,7 +358,10 @@ class MatchStepFailureTest {
 				"-cp", System.getProperty("java.class.path"),
 				GlobalMatchSqlite.class.getName(), "--directory", projectRoot.toString()));
 		command.addAll(List.of(step));
-		Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(console.toFile()).start();
+		Process process = new ProcessBuilder(command)
+				.redirectErrorStream(true)
+				.redirectOutput(console.toFile())
+				.start();
 		if (!process.waitFor(2, TimeUnit.MINUTES)) {
 			process.destroyForcibly();
 			throw new IllegalStateException("the run did not end: " + Files.readString(console));
@@ -369,7 +369,9 @@ class MatchStepFailureTest {
 		return new Run(process.exitValue(), Files.readString(console, StandardCharsets.UTF_8));
 	}
 
-	private void sql(String statementText) throws SQLException { sqlAt(database, statementText); }
+	private void sql(String statementText) throws SQLException {
+		sqlAt(database, statementText);
+	}
 
 	private void sqlAt(Path dbPath, String statementText) throws SQLException {
 		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
