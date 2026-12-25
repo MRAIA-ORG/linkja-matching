@@ -20,7 +20,7 @@ jobs:
           java-version: '25'
           cache: maven
 
-      # The project has no tests yet, so this compiles and packages only.
+      # Compiles, runs the tests and packages.
       - name: Package linkja-matching
         run: mvn -B package
 
