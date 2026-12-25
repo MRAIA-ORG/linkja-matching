@@ -2363,6 +2363,10 @@ public class GlobalMatchSqlite {
 				} else if (args[param].equalsIgnoreCase("--seed") && args.length > param + 1) {
 					param++;
 					tempAtomicIntegerSeed = Integer.valueOf(args[param]);
+					if (tempAtomicIntegerSeed < 0) { // stop before any step starts; 0 means the number in the seed file
+						System.out.println("Invalid --seed value: " + args[param] + " (enter 0 to use the seed file, or a larger whole number)");
+						System.exit(-1);
+					}
 				} else if ((args[param].equals("1") || args[param].equals("2"))) {
 					processStep = Integer.valueOf(args[param]);
 				}
