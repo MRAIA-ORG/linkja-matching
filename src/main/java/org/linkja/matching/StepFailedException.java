@@ -2,8 +2,8 @@ package org.linkja.matching;
 
 /**
  * A step of the run failed, and the run must stop. The message is already in the
- * log. Only the command line entry point prints it and sets the exit code, so
- * that the window stays open.
+ * log. The command line entry point prints it and sets the exit code. The window
+ * stays open and shows it, but not the text of a database error.
  */
 public class StepFailedException extends RuntimeException {
 
