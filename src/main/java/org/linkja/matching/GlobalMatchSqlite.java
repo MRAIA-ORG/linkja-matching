@@ -103,7 +103,6 @@ public class GlobalMatchSqlite {
 	private Integer patGlobalIdCount = 0;
 	private Map<Integer, Set<Integer>> patGlobalIdMap; // holds patient matches
 	private Map<Integer, Integer> patGlobalIdMapLink; // holds link to patient matches
-	private List<String> exclusionPats; // holds pats with exclusion flag
 	private static List<Integer> matchSequence; // holds match rules to run
 
 	protected final static Map<Integer, String> matchRule = new HashMap<Integer, String>();
@@ -204,7 +203,6 @@ public class GlobalMatchSqlite {
 	}
 
 	public void processInputFiles(int step, String prefix, String suffix) {
-		exclusionPats = new ArrayList<String>(); // holds list of exclusion pats
 		String fullName = null;
 		tempMessage = "Step " + step + ": reading input files from: " + inputDir;
 		writeLog(logBegin, tempMessage, true);
@@ -223,145 +221,187 @@ public class GlobalMatchSqlite {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
-
-		for (int i = 0; i < inputFiles.size(); i++) {
-
-			fullName = inputFiles.get(i); // get next file in list
-			fullName = changeDirectorySeparator(fullName); // change file separator if Windows
-			String inputFile1 = fullName;
-			String invalidDataFile = changeFileExtension(inputFile1, "bad");
-			int recordsRead = 0;
-			int commitCount = 0;
-			tempMessage = "processing hash file: " + inputFile1; // indicate input file
-			writeLog(logSection, tempMessage, true);
-
-			boolean useCommaDelim = true;
-			if (inputFile1.endsWith(File_Extension_TXT)) {
-				useCommaDelim = false; // check file delimiter to use
-			}
-			doAutoCommit(false); // turn off AutoCommit to make storing faster
-
-			File fileIn = new File(inputFile1);
-			try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(fileIn), "UTF-8"))) {
-				final int batchSize = 1000; // number of records stored before commits
-				recordsRead = 0;
-
-				String line = null;
-				while ((line = br.readLine()) != null) { // read until end of file
-					recordsRead++;
-					if (recordsRead <= recordsToSkip) {
-						System.out.println("skipping record " + recordsRead);
-						continue;
-					}
-					String[] splitLine;
-					String lineIn = line.trim().replaceAll("\\s+", " "); // reduce multiple spaces to single space
-					if (useCommaDelim) {
-						splitLine = lineIn.split(delimComma, -1); //split incoming text by , delimiter - -1 means even blanks at end
-					} else {
-						splitLine = lineIn.split("\\|", -1); //split incoming text by | delimiter
-					}
-
-					// check that primary data is valid  - site id, project id and pidhash must be filled in
-					boolean validData = true;
-					if (splitLine[siteidIdx] == null || splitLine[siteidIdx].isEmpty()
-							|| splitLine[siteidIdx].equals("NULL")) {
-						validData = false;
-					}
-					if (splitLine[projectidIdx] == null || splitLine[projectidIdx].isEmpty()
-							|| splitLine[projectidIdx].equals("NULL")) {
-						validData = false;
-					}
-					if (splitLine[pidhashIdx] == null || splitLine[pidhashIdx].isEmpty()
-							|| splitLine[pidhashIdx].equals("NULL")) {
-						validData = false;
-					}
-					if (!validData) {
-						writeInvalidData(invalidDataFile, lineIn); // write out bad data for later
-						continue; // skip to next record
-					}
-					// check if patient should be excluded from matching
-					if (splitLine[hash3Idx].isEmpty() && splitLine[hash4Idx].isEmpty()) {
-						exclusionPats.add(lineIn); // add this record to exclusionPats
-						continue; // skip to next record
-					}
-
-					String sql = "INSERT INTO InclusionPatients ("
-							+ "siteId,projectId,pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10,globalId) "
-							+ "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-
-					try (PreparedStatement pstmt = db.prepareStatement(sql)) {
-						pstmt.setString(1, splitLine[siteidIdx]);
-						pstmt.setString(2, splitLine[projectidIdx]);
-						pstmt.setString(3, splitLine[pidhashIdx]);
-						pstmt.setString(4, splitLine[hash1Idx]);
-						pstmt.setString(5, splitLine[hash2Idx]);
-						pstmt.setString(6, splitLine[hash3Idx]);
-						pstmt.setString(7, splitLine[hash4Idx]);
-						pstmt.setString(8, splitLine[hash5Idx]);
-						pstmt.setString(9, splitLine[hash6Idx]);
-						pstmt.setString(10, splitLine[hash7Idx]);
-						pstmt.setString(11, splitLine[hash8Idx]);
-						pstmt.setString(12, splitLine[hash9Idx]);
-						pstmt.setString(13, splitLine[hash10Idx]);
-						pstmt.setInt(14, 0);
-
-						pstmt.executeUpdate(); // store data to database
-						commitCount++;
-						if (commitCount % batchSize == 0) {
-							db.commit(); // if at batchSize then do commit since autocommit is off
-						}
-					} catch (SQLException e) {
-						System.out.println(e.getMessage());
-						if (e.getMessage().contains(SQL_Exception1)) {
-							stopProcess(e.getMessage());
-						}
-					}
-					if ((recordsRead % 10000) == 0) {
-						writeLog(logInfo, recordsRead + " records read", true);
-					}
-				}
-				System.out.println("after commitCount: " + commitCount);
-				if (commitCount > 0) {
-					try {
-						db.commit();
-						doAutoCommit(true);
-					} catch (SQLException e) {
-						e.printStackTrace();
-					}
-				}
-			} catch (UnsupportedEncodingException e2) {
-				e2.printStackTrace();
-			} catch (FileNotFoundException e2) {
-				e2.printStackTrace();
-			} catch (IOException e2) {
-				e2.printStackTrace();
-			}
-			tempMessage = "read " + recordsRead + " lines from: " + inputFile1;
-			writeLog(logInfo, tempMessage, true);
-			// end read input file
-
-			File fileToMove = FileUtils.getFile(fullName); // move file to processed dir
-			if (fileToMove.exists()) {
-				boolean fileMoved = false;
-				try {
-					fileMoved = moveFileToDir(processedDir, fullName); // copy file to processed dir
-				} catch (IOException e) {
-					e.printStackTrace();
-				}
-				if (!fileMoved) {
-					tempMessage = "file not moved to processed dir: " + fullName;
-					writeLog(logSevere, tempMessage, true);
-				}
-			}
+		if (db == null) {
+			throw stepFailed("load step failed for file " + dbDirectory + dbName + ": no connection to the database", null);
 		}
-		doAutoCommit(true); // turn AutoCommit back on
 
-		saveExclusionPatients(exclusionPats); // go save exclusion patients
-		resetGlobalMatchTable(); // clear GlobalMatch Table and import from InclusionPatients
-		indexGlobalMatchTable(); // go index GlobalMatch
+		try {
+			for (int i = 0; i < inputFiles.size(); i++) {
+				fullName = inputFiles.get(i); // get next file in list
+				fullName = changeDirectorySeparator(fullName); // change file separator if Windows
+				loadFile(fullName);
+				moveLoadedFile(fullName);
+			}
+		} catch (StepFailedException failure) {
+			// GlobalMatch gets the rows of the files that are already committed.
+			// A busy database stops the run at once. The next load rebuilds the table.
+			if (!String.valueOf(failure.getCause()).contains(SQL_Exception1)) {
+				try {
+					rebuildGlobalMatchTable();
+				} catch (StepFailedException rebuildFailure) {
+					failure.addSuppressed(rebuildFailure);
+				}
+			}
+			throw failure;
+		}
+		rebuildGlobalMatchTable();
 	}
 
-	public void saveExclusionPatients(List<String> exclusionPats) {
+	/** Stores the rows of one input file, excluded rows included, in one transaction. */
+	private void loadFile(String inputFile1) {
+		List<String> exclusionPats = new ArrayList<String>(); // holds exclusion pats of this file
+		String invalidDataFile = changeFileExtension(inputFile1, "bad");
+		int recordsRead = 0;
+		int storedCount = 0; // rows that the inserts stored for matching
+		int invalidCount = 0; // rows written to the .bad file
+		tempMessage = "processing hash file: " + inputFile1; // indicate input file
+		writeLog(logSection, tempMessage, true);
+
+		boolean useCommaDelim = true;
+		if (inputFile1.endsWith(File_Extension_TXT)) {
+			useCommaDelim = false; // check file delimiter to use
+		}
+
+		File fileIn = new File(inputFile1);
+		try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(fileIn), "UTF-8"))) {
+			db.setAutoCommit(false); // one commit for the whole file
+
+			String line = null;
+			while ((line = br.readLine()) != null) { // read until end of file
+				recordsRead++;
+				if (recordsRead <= recordsToSkip) {
+					System.out.println("skipping record " + recordsRead);
+					continue;
+				}
+				String[] splitLine;
+				String lineIn = line.trim().replaceAll("\\s+", " "); // reduce multiple spaces to single space
+				if (useCommaDelim) {
+					splitLine = lineIn.split(delimComma, -1); //split incoming text by , delimiter - -1 means even blanks at end
+				} else {
+					splitLine = lineIn.split("\\|", -1); //split incoming text by | delimiter
+				}
+
+				// check that primary data is valid  - site id, project id and pidhash must be filled in
+				boolean validData = true;
+				if (splitLine[siteidIdx] == null || splitLine[siteidIdx].isEmpty()
+						|| splitLine[siteidIdx].equals("NULL")) {
+					validData = false;
+				}
+				if (splitLine[projectidIdx] == null || splitLine[projectidIdx].isEmpty()
+						|| splitLine[projectidIdx].equals("NULL")) {
+					validData = false;
+				}
+				if (splitLine[pidhashIdx] == null || splitLine[pidhashIdx].isEmpty()
+						|| splitLine[pidhashIdx].equals("NULL")) {
+					validData = false;
+				}
+				if (!validData) {
+					if (writeInvalidData(invalidDataFile, lineIn)) { // write out bad data for later
+						invalidCount++;
+					}
+					continue; // skip to next record
+				}
+				// check if patient should be excluded from matching
+				if (splitLine[hash3Idx].isEmpty() && splitLine[hash4Idx].isEmpty()) {
+					exclusionPats.add(lineIn); // add this record to exclusionPats
+					continue; // skip to next record
+				}
+
+				String sql = "INSERT INTO InclusionPatients ("
+						+ "siteId,projectId,pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10,globalId) "
+						+ "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+
+				try (PreparedStatement pstmt = db.prepareStatement(sql)) {
+					pstmt.setString(1, splitLine[siteidIdx]);
+					pstmt.setString(2, splitLine[projectidIdx]);
+					pstmt.setString(3, splitLine[pidhashIdx]);
+					pstmt.setString(4, splitLine[hash1Idx]);
+					pstmt.setString(5, splitLine[hash2Idx]);
+					pstmt.setString(6, splitLine[hash3Idx]);
+					pstmt.setString(7, splitLine[hash4Idx]);
+					pstmt.setString(8, splitLine[hash5Idx]);
+					pstmt.setString(9, splitLine[hash6Idx]);
+					pstmt.setString(10, splitLine[hash7Idx]);
+					pstmt.setString(11, splitLine[hash8Idx]);
+					pstmt.setString(12, splitLine[hash9Idx]);
+					pstmt.setString(13, splitLine[hash10Idx]);
+					pstmt.setInt(14, 0);
+
+					storedCount += pstmt.executeUpdate(); // store data to database
+				}
+				if ((recordsRead % 10000) == 0) {
+					writeLog(logInfo, recordsRead + " records read", true);
+				}
+			}
+			System.out.println("after commitCount: " + storedCount);
+			saveExclusionPatients(exclusionPats); // go save exclusion patients
+
+			int dataRows = Math.max(recordsRead - recordsToSkip, 0);
+			if (dataRows != storedCount + invalidCount + exclusionPats.size()) {
+				throw new IllegalStateException(dataRows + " data rows, but " + storedCount + " stored for matching, "
+						+ invalidCount + " written to the .bad file and " + exclusionPats.size() + " held for exclusion");
+			}
+			db.commit();
+			db.setAutoCommit(true);
+		} catch (IOException | SQLException | RuntimeException e) {
+			rollbackLoad();
+			throw stepFailed("load step failed for file " + inputFile1 + ": " + e, e);
+		}
+		tempMessage = "read " + recordsRead + " lines from: " + inputFile1;
+		writeLog(logInfo, tempMessage, true);
+	}
+
+	/** Moves a committed file to the processed folder. */
+	private void moveLoadedFile(String fullName) {
+		boolean fileMoved = false;
+		Exception cause = null;
+		try {
+			fileMoved = moveFileToDir(processedDir, fullName); // copy file to processed dir
+		} catch (IOException | RuntimeException e) {
+			cause = e;
+		}
+		if (!fileMoved) {
+			throw stepFailed("load step failed for file " + fullName + ": the file did not move to " + processedDir
+					+ ", and its rows are already stored in the database" + (cause == null ? "" : ": " + cause), cause);
+		}
+	}
+
+	private void rebuildGlobalMatchTable() {
+		try {
+			resetGlobalMatchTable(); // clear GlobalMatch Table and import from InclusionPatients
+			indexGlobalMatchTable(); // go index GlobalMatch
+		} catch (SQLException | RuntimeException e) {
+			rollbackLoad();
+			throw stepFailed("load step failed for file " + dbDirectory + dbName + ": " + e, e);
+		}
+	}
+
+	/** Leaves no open transaction on the connection, which the window uses again. */
+	private void rollbackLoad() {
+		if (db == null) {
+			return;
+		}
+		try {
+			db.rollback();
+			db.setAutoCommit(true);
+		} catch (SQLException rollbackError) {
+			writeLog(logWarning, "rollback failed, closing the database: " + rollbackError.getMessage(), true);
+			try {
+				db.close();
+			} catch (SQLException closeError) {
+				writeLog(logWarning, "close failed: " + closeError.getMessage(), true);
+			}
+			db = null;
+		}
+	}
+
+	/** Writes the failure of a step to the log. The caller throws the result. */
+	private StepFailedException stepFailed(String message, Throwable cause) {
+		writeLog(logSevere, message, false);
+		return new StepFailedException(message, cause);
+	}
+
+	public void saveExclusionPatients(List<String> exclusionPats) throws SQLException {
 		tempMessage = "storing " + exclusionPats.size() + " exclusion patient(s)";
 		writeLog(logInfo, tempMessage, true);
 
@@ -393,16 +433,11 @@ public class GlobalMatchSqlite {
 				pstmt.setString(14, splitLine[hash10Idx]);
 
 				pstmt.executeUpdate(); // store to database
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
 			}
 		}
 	}
 
-	public void indexGlobalMatchTable() {
+	public void indexGlobalMatchTable() throws SQLException {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
@@ -431,11 +466,6 @@ public class GlobalMatchSqlite {
 					Thread.sleep(1000);
 				} catch (InterruptedException e) {
 				} // pause to let catch up
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
 			}
 		}
 		//try { db.commit(); } catch (SQLException e) { e.printStackTrace(); }
@@ -443,7 +473,7 @@ public class GlobalMatchSqlite {
 		writeLog(logTask, tempMessage, true);
 	}
 
-	public void dropIndexGlobalMatchTable() {
+	public void dropIndexGlobalMatchTable() throws SQLException {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
@@ -459,18 +489,13 @@ public class GlobalMatchSqlite {
 			writeLog(logTask, tempMessage, true);
 			try (PreparedStatement pstmt1 = db.prepareStatement(indexSql[i])) {
 				pstmt1.executeUpdate(); // execute sql
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
 			}
 		}
 		tempMessage = "finished dropping indexes on GlobalMatch";
 		writeLog(logTask, tempMessage, true);
 	}
 
-	public void resetGlobalMatchTable() {
+	public void resetGlobalMatchTable() throws SQLException {
 		tempMessage = "Clearing GlobalMatch Table";
 		writeLog(logTask, tempMessage, true);
 		int count = 0;
@@ -478,32 +503,27 @@ public class GlobalMatchSqlite {
 			connectDb(); // connect to database if no connection yet
 		}
 
+		db.setAutoCommit(false); // delete and copy are one transaction
 		String sqlDelete = "DELETE FROM GlobalMatch"; // delete existing records
 		try (PreparedStatement pstmt1 = db.prepareStatement(sqlDelete)) {
 			count = pstmt1.executeUpdate(); // update this record
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
-			}
 		}
 		tempMessage = count + " rows deleted from GlobalMatch";
 		writeLog(logTask, tempMessage, true);
 
 		transferInclusionPatients(); // go load GlobalMatch table from InclusionPatients
+		db.commit();
+		db.setAutoCommit(true);
 	}
 
-	public void transferInclusionPatients() {
+	public void transferInclusionPatients() throws SQLException {
 		tempMessage = "transferring Inclusion Patient(s) to GlobalMatch table";
 		writeLog(logInfo, tempMessage, true);
 		int recordsRead = 0;
-		int commitCount = 0;
-		final int batchSize = 1000; // number of records stored before commits
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
 		dropIndexGlobalMatchTable(); // drop indexes for faster insert
-		doAutoCommit(false); // turn off AutoCommit to make storing faster
 
 		String sql1 = "SELECT globalId,siteId,projectId,pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10 FROM InclusionPatients";
 		String sql2 = "INSERT INTO GlobalMatch ("
@@ -533,23 +553,12 @@ public class GlobalMatchSqlite {
 				pstmt2.setString(14, resultSet1.getString("hash10"));
 
 				pstmt2.executeUpdate(); // store data to database
-				commitCount++;
-				if (commitCount % batchSize == 0) {
-					db.commit(); // if at batchSize then do commit
-				}
 				if ((recordsRead % 10000) == 0) {
 					writeLog(logInfo, recordsRead + " records transferred to GlobalMatch", true);
 				}
 			}
 			if (resultSet1 != null) {
 				resultSet1.close();
-			}
-			db.commit();
-			db.setAutoCommit(true);
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
 			}
 		}
 		writeLog(logInfo, recordsRead + " records transferred to GlobalMatch", true);
@@ -1955,9 +1964,9 @@ public class GlobalMatchSqlite {
 		}
 	}
 
-	public void writeInvalidData(String fileOut, String invalidData) {
+	public boolean writeInvalidData(String fileOut, String invalidData) {
 		if (invalidData == null || invalidData.isEmpty()) { // check if anything in invalidData
-			return;
+			return false;
 		}
 		Path path = Paths.get(fileOut);
 		if (Files.notExists(path)) {
@@ -1972,9 +1981,11 @@ public class GlobalMatchSqlite {
 				PrintWriter out = new PrintWriter(bw)) {
 
 			out.println(invalidData); // write out data
+			return !out.checkError(); // PrintWriter keeps its errors to itself
 		} catch (IOException e) {
 			// File writing/opening failed at some stage.
 			System.out.println("**Unable to write to file: " + fileOut);
+			return false;
 		}
 	}
 
@@ -2066,8 +2077,9 @@ public class GlobalMatchSqlite {
 
 		try {
 			FileUtils.copyFile(fileToMove, fileNewLoc, true); // copy to new location
-			if (fileNewLoc.exists()) {
-				FileUtils.deleteQuietly(fileToMove); // delete orig if copy successful
+			if (!FileUtils.deleteQuietly(fileToMove)) { // delete orig after the copy
+				writeLog(logSevere, "file copied but not deleted: " + fileToMoveName, true);
+				return false;
 			}
 			tempMessage = "file: " + fileToMove.getAbsolutePath();
 			writeLog(logInfo, tempMessage, true);
@@ -2514,14 +2526,22 @@ public class GlobalMatchSqlite {
 			globalId = new AtomicInteger(atomicIntegerSeed); // set base Global id
 		}
 
-		if (processStep == 1) {
-			gms.processInputFiles(processStep, tempFileNamePrefix, tempFileNameSuffix); // go process input files in input dir
-		} else if (processStep == 2) {
-			gms.runMatchRules(processStep, matchSequence); // go run match rules
-		} else if (processStep == 3) {
-			gms.createReport1(targetSite); // go create report
-		} else {
-			System.out.println("Unable to determine which step to process");
+		try {
+			if (processStep == 1) {
+				gms.processInputFiles(processStep, tempFileNamePrefix, tempFileNameSuffix); // go process input files in input dir
+			} else if (processStep == 2) {
+				gms.runMatchRules(processStep, matchSequence); // go run match rules
+			} else if (processStep == 3) {
+				gms.createReport1(targetSite); // go create report
+			} else {
+				System.out.println("Unable to determine which step to process");
+			}
+		} catch (StepFailedException e) {
+			System.out.println(e.getMessage());
+			for (Throwable also : e.getSuppressed()) {
+				System.out.println(also.getMessage());
+			}
+			System.exit(1);
 		}
 
 		gms.writeAtomicIntegerSeed(); // go save current value of next globalId
