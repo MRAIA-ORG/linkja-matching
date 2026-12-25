@@ -15,6 +15,7 @@ import java.io.UnsupportedEncodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -194,12 +195,8 @@ public class GlobalMatchSqlite {
 		}
 	}
 
-	public void doAutoCommit(boolean autoCommitFlag) {
-		try {
-			db.setAutoCommit(autoCommitFlag); // turn off AutoCommit to make storing faster
-		} catch (SQLException e1) {
-			e1.printStackTrace();
-		}
+	public void doAutoCommit(boolean autoCommitFlag) throws SQLException {
+		db.setAutoCommit(autoCommitFlag); // turn off AutoCommit to make storing faster
 	}
 
 	public void processInputFiles(int step, String prefix, String suffix) {
@@ -393,6 +390,20 @@ public class GlobalMatchSqlite {
 			}
 			db = null;
 		}
+	}
+
+	/** The next step connects again. The window keeps running after a failed step. */
+	private void closeDatabase() {
+		tempTableAllKeyCreated = false;
+		if (db == null) {
+			return;
+		}
+		try {
+			db.close();
+		} catch (SQLException closeError) {
+			writeLog(logWarning, "close failed: " + closeError.getMessage(), true);
+		}
+		db = null;
 	}
 
 	/** Writes the failure of a step to the log. The caller throws the result. */
@@ -593,91 +604,102 @@ public class GlobalMatchSqlite {
 		patGlobalIdMap = new HashMap<Integer, Set<Integer>>(750000, 0.90f); //declare initial capacity and load factor
 		patGlobalIdMapLink = new HashMap<Integer, Integer>(750000, 0.90f); //declare initial capacity and load factor
 
-		resetGlobalIds(); // go reset globalIds in GlobalMatch to 0
-		assignPatientAliasGlobalIds(); // assign Global Ids to derived patients (aliases) first
+		String part = "the Global ID reset";
+		try {
+			resetGlobalIds(); // go reset globalIds in GlobalMatch to 0
+			part = "the ID step for alias patients";
+			assignPatientAliasGlobalIds(); // assign Global Ids to derived patients (aliases) first
 
-		for (Integer currentRule : ruleList) { // run match rules requested
+			for (Integer currentRule : ruleList) { // run match rules requested
 
-			String ruleTextFull = matchRule.get(currentRule);
-			int matchToIndex = ruleTextFull.indexOf(" matchto ");
-			String key1Part = ruleTextFull.substring(0, matchToIndex);
-			String key2Part = ruleTextFull.substring(matchToIndex + 9);
-			boolean keySame = false; // indicates if key1 = key2
-			if (key1Part.equals(key2Part)) {
-				keySame = true;
+				part = "rule " + currentRule;
+				String ruleTextFull = matchRule.get(currentRule);
+				int matchToIndex = ruleTextFull.indexOf(" matchto ");
+				String key1Part = ruleTextFull.substring(0, matchToIndex);
+				String key2Part = ruleTextFull.substring(matchToIndex + 9);
+				boolean keySame = false; // indicates if key1 = key2
+				if (key1Part.equals(key2Part)) {
+					keySame = true;
+				}
+				tempMessage = "Processing Match Rule " + currentRule;
+				writeLog(logInfo, tempMessage, true);
+
+				switch (currentRule) {
+				case 0:
+					keySame = true;
+					runGlobalMatchRule0(keySame); // go run match rule indicated
+					break;
+				case 1:
+					keySame = true;
+					runGlobalMatchRule1(keySame);
+					break;
+				case 2:
+					keySame = true;
+					runGlobalMatchRule2(keySame);
+					break;
+				case 3:
+					keySame = true;
+					runGlobalMatchRule3(keySame);
+					break;
+				case 4:
+					keySame = false;
+					runGlobalMatchRule4(keySame);
+					break;
+				case 5:
+					keySame = false;
+					runGlobalMatchRule5(keySame);
+					break;
+				case 6:
+					keySame = false;
+					runGlobalMatchRule6(keySame);
+					break;
+				case 7:
+					keySame = false;
+					runGlobalMatchRule7(keySame);
+					break;
+				case 8:
+					keySame = true;
+					runGlobalMatchRule8(keySame);
+					break;
+				case 9:
+					keySame = false;
+					runGlobalMatchRule9(keySame);
+					break;
+				case 10:
+					keySame = false;
+					runGlobalMatchRule10(keySame);
+					break;
+				case 11:
+					keySame = true;
+					runGlobalMatchRule11(keySame);
+					break;
+				case 12:
+					keySame = true;
+					runGlobalMatchRule12(keySame);
+					break;
+				default:
+				}
+				writeLog(logInfo, "finished Match Rule " + currentRule, true);
+				//System.out.println("matching pats:");
+				//patGlobalIdMap.forEach((k, v) -> System.out.println((k + ":" + v)));	// print out - Java 8
 			}
-			tempMessage = "Processing Match Rule " + currentRule;
-			writeLog(logInfo, tempMessage, true);
 
-			switch (currentRule) {
-			case 0:
-				keySame = true;
-				runGlobalMatchRule0(keySame); // go run match rule indicated
-				break;
-			case 1:
-				keySame = true;
-				runGlobalMatchRule1(keySame);
-				break;
-			case 2:
-				keySame = true;
-				runGlobalMatchRule2(keySame);
-				break;
-			case 3:
-				keySame = true;
-				runGlobalMatchRule3(keySame);
-				break;
-			case 4:
-				keySame = false;
-				runGlobalMatchRule4(keySame);
-				break;
-			case 5:
-				keySame = false;
-				runGlobalMatchRule5(keySame);
-				break;
-			case 6:
-				keySame = false;
-				runGlobalMatchRule6(keySame);
-				break;
-			case 7:
-				keySame = false;
-				runGlobalMatchRule7(keySame);
-				break;
-			case 8:
-				keySame = true;
-				runGlobalMatchRule8(keySame);
-				break;
-			case 9:
-				keySame = false;
-				runGlobalMatchRule9(keySame);
-				break;
-			case 10:
-				keySame = false;
-				runGlobalMatchRule10(keySame);
-				break;
-			case 11:
-				keySame = true;
-				runGlobalMatchRule11(keySame);
-				break;
-			case 12:
-				keySame = true;
-				runGlobalMatchRule12(keySame);
-				break;
-			default:
-			}
-			writeLog(logInfo, "finished Match Rule " + currentRule, true);
-			//System.out.println("matching pats:");
-			//patGlobalIdMap.forEach((k, v) -> System.out.println((k + ":" + v)));	// print out - Java 8
+			part = "the ID step for matched patients";
+			assignMatchedGlobalIds(); // go assign global ids for matched patients
+			part = "the ID step for unmatched patients";
+			assignUnMatchedGlobalIds(); // go assign global ids for unmatched patients
+		} catch (SQLException | RuntimeException e) {
+			closeDatabase(); // drops the open transaction and the temporary tables
+			throw stepFailed("match step failed in " + part + ": " + e, e);
 		}
 
-		assignMatchedGlobalIds(); // go assign global ids for matched patients
-		assignUnMatchedGlobalIds(); // go assign global ids for unmatched patients
 		writeAtomicIntegerSeed(); // go save current value of next globalId
 
 		//if (db != null) {				// don't close to allow multiple runs of match rules
 		//	try {db.close();} catch (SQLException e) { /* ignored */} }
 	}
 
-	public void resetGlobalIds() {
+	public void resetGlobalIds() throws SQLException {
 		tempMessage = "Resetting all GlobalMatch global ids to 0";
 		writeLog(logTask, tempMessage, true);
 		if (db == null) {
@@ -687,17 +709,12 @@ public class GlobalMatchSqlite {
 		try (PreparedStatement pstmt = db.prepareStatement(sqlUpdate)) {
 			pstmt.setFetchSize(1000); // number of rows to be fetched when needed
 			pstmt.executeUpdate(); // execute sql statement
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
-			}
 		}
 		tempMessage = "finished resetting all GlobalMatch global ids to 0";
 		writeLog(logTask, tempMessage, true);
 	}
 
-	public void assignMatchedGlobalIds() {
+	public void assignMatchedGlobalIds() throws SQLException {
 		int assignedGlobalIds = 0;
 		int patGlobalIdMapCount = 0;
 		tempMessage = "Assigning global ids to matching patients";
@@ -772,14 +789,6 @@ public class GlobalMatchSqlite {
 				//if (e.getErrorCode() == SQLiteErrorCode.SQLITE_CONSTRAINT.code) { }
 				//if (code.equals(SQLiteErrorCode.SQLITE_NOTADB) || code.equals(SQLiteErrorCode.SQLITE_CORRUPT)) { }
 				//stopProcess(e.getMessage());
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
-			} catch (Exception e) {
-				System.out.println("**Exception while checking for max globalId");
-				stopProcess(e.getMessage());
 			}
 
 			if (maxGlobalId == 0) { // if no global id found
@@ -824,30 +833,16 @@ public class GlobalMatchSqlite {
 					//System.out.println(e.getMessage());
 					//if (e.getErrorCode() == SQLiteErrorCode.SQLITE_BUSY.code) { }
 					//stopProcess(e.getMessage());
-				} catch (SQLException e) {
-					System.out.println(e.getMessage());
-					if (e.getMessage().contains(SQL_Exception1)) {
-						stopProcess(e.getMessage());
-					}
-				} catch (Exception e) {
-					System.out.println("**Exception while assigning globalId to matching patients");
-					System.out.println(e.getMessage());
-					stopProcess(e.getMessage());
 				}
 			}
 		}
-		try {
-			db.commit();
-			doAutoCommit(true); // turn AutoCommit back on
-		} catch (Exception e) {
-			e.printStackTrace();
-			stopProcess(e.getMessage());
-		}
+		db.commit();
+		doAutoCommit(true); // turn AutoCommit back on
 		tempMessage = "Assigned " + assignedGlobalIds + " new global ids to matching patients";
 		writeLog(logInfo, tempMessage, true);
 	}
 
-	public void assignUnMatchedGlobalIds() {
+	public void assignUnMatchedGlobalIds() throws SQLException {
 		int unAssignedGlobalIds = 0;
 		tempMessage = "Assigning global ids to unmatched patients";
 		writeLog(logTask, tempMessage, true);
@@ -875,18 +870,9 @@ public class GlobalMatchSqlite {
 			if (resultSet != null) {
 				resultSet.close();
 			}
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
-			}
 		}
-		try {
-			db.commit();
-			db.setAutoCommit(true);
-		} catch (SQLException e) {
-			e.printStackTrace();
-		}
+		db.commit();
+		db.setAutoCommit(true);
 		tempMessage = "Assigning " + unAssignedGlobalIds + " global ids to patients without global ids";
 		writeLog(logInfo, tempMessage, true);
 
@@ -897,15 +883,10 @@ public class GlobalMatchSqlite {
 
 		try (PreparedStatement pstmt2 = db.prepareStatement(sql2)) {
 			pstmt2.executeUpdate(); // update GlobalMatch record from temp table
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
-			}
 		}
 	}
 
-	public void assignPatientAliasGlobalIds() {
+	public void assignPatientAliasGlobalIds() throws SQLException {
 		Map<String, Integer> patAliasMap = new HashMap<String, Integer>(1000);
 		String lastPat = "xx";
 		int recordsRead = 0;
@@ -941,13 +922,6 @@ public class GlobalMatchSqlite {
 			if (resultSet != null) {
 				resultSet.close();
 			}
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 		tempMessage = "records processed: " + recordsRead + "  pat alias matches found: " + patAliasMapCount;
 		writeLog(logInfo, tempMessage, true); // write to log
@@ -969,11 +943,6 @@ public class GlobalMatchSqlite {
 				pstmt2.setString(3, keyPart[1]); // set site id
 				pstmt2.setString(4, keyPart[2]); // set project id
 				pstmt2.executeUpdate(); // update these record
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
 			}
 		}
 		if (patAliasLastGlobalId > 0) {
@@ -988,7 +957,7 @@ public class GlobalMatchSqlite {
 		}
 	}
 
-	private void runGlobalMatchRule0(boolean keySame) {
+	private void runGlobalMatchRule0(boolean keySame) throws SQLException {
 		tempMessage = "Starting Match Rule 0";
 		writeLog(logInfo, tempMessage, true);
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
@@ -1078,13 +1047,6 @@ public class GlobalMatchSqlite {
 				tempMessage = "Match Rule 0 " + colName[k] + " records processed: " + recordsRead + "  matches found: "
 						+ patientMatches;
 				writeLog(logInfo, tempMessage, true);
-			} catch (SQLException e1) {
-				System.out.println(e1.getMessage());
-				if (e1.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e1.getMessage());
-				}
-			} catch (Exception e1) {
-				e1.printStackTrace();
 			}
 		}
 	}
@@ -1135,7 +1097,7 @@ public class GlobalMatchSqlite {
 		}
 	}
 
-	private void runGlobalMatchRule1(boolean keySame) {
+	private void runGlobalMatchRule1(boolean keySame) throws SQLException {
 		tempMessage = "Starting Match Rule 1";
 		writeLog(logInfo, tempMessage, true);
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
@@ -1218,18 +1180,11 @@ public class GlobalMatchSqlite {
 				if (resultSet != null) {
 					resultSet.close();
 				}
-			} catch (SQLException e1) {
-				System.out.println(e1.getMessage());
-				if (e1.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e1.getMessage());
-				}
-			} catch (Exception e1) {
-				e1.printStackTrace();
 			}
 		}
 	}
 
-	private void runGlobalMatchRule2(boolean keySame) {
+	private void runGlobalMatchRule2(boolean keySame) throws SQLException {
 		tempMessage = "Starting Match Rule 2";
 		writeLog(logInfo, tempMessage, true);
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
@@ -1305,18 +1260,11 @@ public class GlobalMatchSqlite {
 				tempMessage = "Match Rule 2 " + colName[k] + " records processed: " + recordsRead + "  matches found: "
 						+ patientMatches;
 				writeLog(logInfo, tempMessage, true);
-			} catch (SQLException e1) {
-				System.out.println(e1.getMessage());
-				if (e1.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e1.getMessage());
-				}
-			} catch (Exception e1) {
-				e1.printStackTrace();
 			}
 		}
 	}
 
-	private void runGlobalMatchRule3(boolean keySame) {
+	private void runGlobalMatchRule3(boolean keySame) throws SQLException {
 		tempMessage = "Starting Match Rule 3";
 		writeLog(logInfo, tempMessage, true);
 		int recordsRead = 0;
@@ -1384,17 +1332,10 @@ public class GlobalMatchSqlite {
 			if (resultSet != null) {
 				resultSet.close();
 			}
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule4(boolean keySame) {
+	private void runGlobalMatchRule4(boolean keySame) throws SQLException {
 		int patientMatches = 0;
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
 		if (db == null) {
@@ -1442,17 +1383,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 4 found: " + patientMatches + " patient matches";
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule5(boolean keySame) {
+	private void runGlobalMatchRule5(boolean keySame) throws SQLException {
 		int patientMatches = 0;
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
 		if (db == null) {
@@ -1500,17 +1434,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 5 found: " + patientMatches + " patient matches";
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule6(boolean keySame) {
+	private void runGlobalMatchRule6(boolean keySame) throws SQLException {
 		int patientMatches = 0;
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
 		if (db == null) {
@@ -1558,17 +1485,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 6 found: " + patientMatches + " patient matches";
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule7(boolean keySame) {
+	private void runGlobalMatchRule7(boolean keySame) throws SQLException {
 		int patientMatches = 0;
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
 		if (db == null) {
@@ -1616,17 +1536,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 7 found: " + patientMatches + " patient matches";
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule8(boolean keySame) {
+	private void runGlobalMatchRule8(boolean keySame) throws SQLException {
 		int recordsRead = 0;
 		int patientMatches = 0;
 		String lastPat = "xx";
@@ -1690,17 +1603,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 8 records processed: " + recordsRead + "  matches found: " + patientMatches;
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule9(boolean keySame) {
+	private void runGlobalMatchRule9(boolean keySame) throws SQLException {
 		int patientMatches = 0;
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
 		if (db == null) {
@@ -1748,17 +1654,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 9 found: " + patientMatches + " patient matches";
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule10(boolean keySame) {
+	private void runGlobalMatchRule10(boolean keySame) throws SQLException {
 		int patientMatches = 0;
 		ArrayList<Integer> currGlobalIdGroup = new ArrayList<Integer>();
 		if (db == null) {
@@ -1806,17 +1705,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 10 found: " + patientMatches + " patient matches";
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule11(boolean keySame) {
+	private void runGlobalMatchRule11(boolean keySame) throws SQLException {
 		int recordsRead = 0;
 		int patientMatches = 0;
 		String lastPat = "xx";
@@ -1880,17 +1772,10 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 11 records processed: " + recordsRead + "  matches found: " + patientMatches;
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
-	private void runGlobalMatchRule12(boolean keySame) {
+	private void runGlobalMatchRule12(boolean keySame) throws SQLException {
 		int recordsRead = 0;
 		int patientMatches = 0;
 		String lastPat = "xx";
@@ -1954,13 +1839,6 @@ public class GlobalMatchSqlite {
 			}
 			tempMessage = "Match Rule 12 records processed: " + recordsRead + "  matches found: " + patientMatches;
 			writeLog(logInfo, tempMessage, true);
-		} catch (SQLException e1) {
-			System.out.println(e1.getMessage());
-			if (e1.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e1.getMessage());
-			}
-		} catch (Exception e1) {
-			e1.printStackTrace();
 		}
 	}
 
@@ -2201,18 +2079,56 @@ public class GlobalMatchSqlite {
 			String tempMessage = "Global Id ending seed: " + currGlobalId;
 			writeLog(logInfo, tempMessage, true);
 		} catch (IOException e) {
-			e.printStackTrace();
+			throw stepFailed("seed file step failed for file " + atomicIntegerPath + ": " + e, e);
 		}
 	}
 
 	// generate report
 	public void createReport1(String site) {
-		String sql0;
-		String sql1;
-		ArrayList<String> exclusionPats = new ArrayList<String>();
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
+		String tempFileName = reportFileName + site + "-" + dateTimeNowHL7() + ".txt";
+		String report1File = makeFilePath(outputDir, tempFileName);
+		Path unfinished = Paths.get(report1File + ".tmp"); // gets the report name only when complete
+		try {
+			checkAllRowsHaveGlobalId();
+			List<String> exclusionPats = assignExclusionGlobalIds(site);
+
+			tempMessage = "writing report for site " + site + " to: " + report1File; // show output file name
+			writeLog(logInfo, tempMessage, true);
+			writeReport(site, exclusionPats, unfinished);
+			Files.move(unfinished, Paths.get(report1File), StandardCopyOption.ATOMIC_MOVE);
+		} catch (StepFailedException failure) {
+			throw failure;
+		} catch (SQLException | IOException | RuntimeException e) {
+			try {
+				Files.deleteIfExists(unfinished);
+			} catch (IOException deleteError) {
+				e.addSuppressed(deleteError);
+			}
+			throw stepFailed("report step failed for file " + report1File + ": " + e, e);
+		}
+	}
+
+	/** A row with no Global ID shows that the match step did not finish. */
+	private void checkAllRowsHaveGlobalId() throws SQLException {
+		String sql = "SELECT COUNT(*) FROM GlobalMatch WHERE globalId = 0 OR globalId IS NULL";
+		try (PreparedStatement stmt = db.prepareStatement(sql);
+				ResultSet rs = stmt.executeQuery()) {
+			rs.next();
+			int missing = rs.getInt(1);
+			if (missing > 0) {
+				throw stepFailed("report step failed: " + missing
+						+ " row(s) of GlobalMatch have no Global ID. Run the match step again.", null);
+			}
+		}
+	}
+
+	/** Gives each excluded patient a Global ID, and returns their report lines. */
+	private List<String> assignExclusionGlobalIds(String site) throws SQLException {
+		String sql0;
+		ArrayList<String> exclusionPats = new ArrayList<String>();
 		// get ExclusionPatients list and give each a globalId
 		if (site.equalsIgnoreCase("All")) {
 			sql0 = "SELECT siteId,projectId,pidhash FROM ExclusionPatients";
@@ -2233,30 +2149,14 @@ public class GlobalMatchSqlite {
 				rs0.close();
 			}
 			writeAtomicIntegerSeed(); // go save current value of next globalId
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
-			}
 		}
+		return exclusionPats;
+	}
 
-		String tempFileName = reportFileName + site + "-" + dateTimeNowHL7() + ".txt";
-		String report1File = makeFilePath(outputDir, tempFileName);
-		tempMessage = "writing report for site " + site + " to: " + report1File; // show output file name
-		writeLog(logInfo, tempMessage, true);
-
+	private void writeReport(String site, List<String> exclusionPats, Path file) throws SQLException, IOException {
+		String sql1;
 		int lineCount = 0;
-		Path path = Paths.get(report1File);
-		if (Files.notExists(path)) {
-			try {
-				Files.createFile(path); // create file if doesn't exist
-			} catch (IOException e) {
-				e.printStackTrace();
-			}
-		}
-		try (FileWriter fw = new FileWriter(report1File, true); //try-with-resources --> autoclose
-				BufferedWriter bw = new BufferedWriter(fw);
-				PrintWriter out = new PrintWriter(bw)) {
+		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file.toFile())))) {
 
 			if (!site.equalsIgnoreCase("All")) {
 				sql1 = "SELECT * FROM report1 WHERE siteId = '" + site + "'";
@@ -2281,20 +2181,15 @@ public class GlobalMatchSqlite {
 				for (String line : exclusionPats) { // add on excluded pats at end
 					out.println(line);
 				}
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
 			}
-		} catch (IOException e) {
-			// File writing/opening failed at some stage.
-			System.out.println("**Unable to write to  file " + report1File);
+			if (out.checkError()) { // PrintWriter keeps its errors to itself
+				throw new IOException("the report was not written");
+			}
 		}
 	}
 
 	// store to Temp table with integer primary key
-	public void storeToTempTableIdKey(Integer rowId, Integer gblId) {
+	public void storeToTempTableIdKey(Integer rowId, Integer gblId) throws SQLException {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
@@ -2303,16 +2198,11 @@ public class GlobalMatchSqlite {
 			pstmt8.setInt(1, rowId);
 			pstmt8.setInt(2, gblId);
 			pstmt8.executeUpdate(); // store to database
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
-			}
 		}
 	}
 
 	// create temp table with integer primary key
-	public void createTempTableIdKey() {
+	public void createTempTableIdKey() throws SQLException {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
@@ -2328,16 +2218,12 @@ public class GlobalMatchSqlite {
 			if (rs0 != null) {
 				rs0.close();
 			}
-		} catch (SQLException ex) {
-			System.out.println(ex.getMessage());
 		}
 		if (!tableExists) { // create table if doesn't exist
 			String sqlCreate1 = "CREATE TEMP TABLE IF NOT EXISTS " + TempTableIdKey + " ("
 					+ "tempId integer PRIMARY KEY," + "gblId integer)"; // SQL statement for creating temp table
 			try (Statement stmt1 = db.createStatement()) {
 				stmt1.execute(sqlCreate1); // create a new table
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
 			}
 			tempMessage = "new temporary table created: " + TempTableIdKey;
 			writeLog(logInfo, tempMessage, true);
@@ -2347,17 +2233,12 @@ public class GlobalMatchSqlite {
 			try (Statement stmt3 = db.createStatement()) {
 				stmt3.execute(sqlDelete3); // execute statement
 				System.out.println("delete temp table records: " + TempTableIdKey);
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
 			}
 		}
 	}
 
 	// create temp table with all columns indexed
-	public void createTempTableAllKey() {
+	public void createTempTableAllKey() throws SQLException {
 		if (tempTableAllKeyCreated) { // if already created just return
 			return;
 		}
@@ -2376,8 +2257,6 @@ public class GlobalMatchSqlite {
 			if (rs0 != null) {
 				rs0.close();
 			}
-		} catch (SQLException ex) {
-			System.out.println(ex.getMessage());
 		}
 		if (!tableExists) {
 			String sqlCreate1 = "CREATE TEMP TABLE IF NOT EXISTS " + TempTableAllKey + " (" + "id integer PRIMARY KEY,"
@@ -2385,8 +2264,6 @@ public class GlobalMatchSqlite {
 					+ "hash6 text," + "hash7 text," + "hash8 text," + "hash9 text," + "hash10 text)"; // SQL statement for creating a new table
 			try (Statement stmt1 = db.createStatement()) {
 				stmt1.execute(sqlCreate1); // create a new table
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
 			}
 			tempMessage = "new temporary table created: " + TempTableAllKey;
 			writeLog(logInfo, tempMessage, true);
@@ -2396,22 +2273,12 @@ public class GlobalMatchSqlite {
 				String sqlDelete2 = "DROP INDEX IF EXISTS index" + i;
 				try (Statement stmt2 = db.createStatement()) {
 					stmt2.execute(sqlDelete2); // delete index
-				} catch (SQLException e) {
-					System.out.println(e.getMessage());
-					if (e.getMessage().contains(SQL_Exception1)) {
-						stopProcess(e.getMessage());
-					}
 				}
 			}
 
 			String sqlDelete3 = "DELETE FROM " + TempTableAllKey; // delete existing records
 			try (Statement stmt3 = db.createStatement()) {
 				stmt3.execute(sqlDelete3); // execute statement
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
-				if (e.getMessage().contains(SQL_Exception1)) {
-					stopProcess(e.getMessage());
-				}
 			}
 		}
 
@@ -2422,11 +2289,6 @@ public class GlobalMatchSqlite {
 				+ "SELECT id,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10 FROM GlobalMatch";
 		try (PreparedStatement pstmt9 = db.prepareStatement(sql9)) {
 			count = pstmt9.executeUpdate(); // store to database
-		} catch (SQLException e) {
-			System.out.println(e.getMessage());
-			if (e.getMessage().contains(SQL_Exception1)) {
-				stopProcess(e.getMessage());
-			}
 		}
 		tempMessage = "transferring " + count + " GlobalMatch patients to Temporary table";
 		writeLog(logInfo, tempMessage, true);
@@ -2435,8 +2297,6 @@ public class GlobalMatchSqlite {
 			String sql8 = "CREATE INDEX index" + i + " ON " + TempTableAllKey + " (hash" + i + ",rowId)";
 			try (Statement stmt8 = db.createStatement()) {
 				stmt8.execute(sql8); // create index
-			} catch (SQLException e) {
-				System.out.println(e.getMessage());
 			}
 		}
 		tempTableAllKeyCreated = true;
@@ -2536,6 +2396,7 @@ public class GlobalMatchSqlite {
 			} else {
 				System.out.println("Unable to determine which step to process");
 			}
+			gms.writeAtomicIntegerSeed(); // go save current value of next globalId
 		} catch (StepFailedException e) {
 			System.out.println(e.getMessage());
 			for (Throwable also : e.getSuppressed()) {
@@ -2544,7 +2405,6 @@ public class GlobalMatchSqlite {
 			System.exit(1);
 		}
 
-		gms.writeAtomicIntegerSeed(); // go save current value of next globalId
 		if (db != null) {
 			try {
 				db.close(); // close database
