@@ -126,6 +126,21 @@ class DecryptFilesTest {
   }
 
   @Test
+  void runSaysThatItWroteNoCsvAndNamesAnOlderCsv() throws Exception {
+    writeHashFile("a-damaged", blocks(VALID_BLOCK, "1g" + VALID_BLOCK.substring(2), VALID_BLOCK, VALID_BLOCK));
+    Path olderCsv = input.resolve(PREFIX + "a-damaged.csv");
+    Files.writeString(olderCsv, "rows of an older run\n");
+
+    RunResult result = runDecrypt(project);
+
+    assertNotEquals(0, result.exitCode, result.output);
+    assertTrue(result.output.contains("This run wrote no CSV file"), result.output);
+    assertTrue(result.output.contains("older CSV file"), result.output);
+    assertTrue(result.output.contains(PREFIX + "a-damaged.csv"), result.output);
+    assertEquals("rows of an older run\n", Files.readString(olderCsv));
+  }
+
+  @Test
   void missingInputFolderGivesAMessageAndNoStackTrace() throws Exception {
     Path empty = Files.createDirectory(project.resolve("no-input-here"));
 
