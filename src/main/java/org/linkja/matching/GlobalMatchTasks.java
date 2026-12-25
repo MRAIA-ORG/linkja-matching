@@ -322,7 +322,6 @@ public class GlobalMatchTasks extends Application {
 				}
 				// end of popup dialog
 
-				// start of task3 in separate thread
 				final String targetSite;
 				try {
 					targetSite = parseSiteId(result.get());	// validate site id before starting task
@@ -330,6 +329,8 @@ public class GlobalMatchTasks extends Application {
 					exception.setText(e.getMessage());
 					return;
 				}
+
+				// start of task3 in separate thread
 				Task<Void> task3 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
 						updateMessage("Generating Report 1 from GlobalMatch table for site " + targetSite);
@@ -429,9 +430,8 @@ public class GlobalMatchTasks extends Application {
 	 * Parses a Global Id seed answer after trimming spaces at both ends.
 	 * Accepts whole numbers from 0 to 2147483647 (0 means use the seed file).
 	 */
-	static int parseGlobalIdSeed(String rawAnswer) {
-		String value = rawAnswer == null ? "" : rawAnswer;
-		String trimmed = value.trim();
+	static int parseGlobalIdSeed(String value) {
+		String trimmed = value.strip();
 		if (trimmed.isEmpty()) {
 			throw new IllegalArgumentException(
 					"Invalid Global Id seed: \"" + value + "\" (empty; enter a whole number from 0 to 2147483647)");
@@ -452,9 +452,8 @@ public class GlobalMatchTasks extends Application {
 	 * Parses a site answer after trimming spaces at both ends.
 	 * Accepts any non-empty site id (including "All").
 	 */
-	static String parseSiteId(String rawAnswer) {
-		String value = rawAnswer == null ? "" : rawAnswer;
-		String trimmed = value.trim();
+	static String parseSiteId(String value) {
+		String trimmed = value.strip();
 		if (trimmed.isEmpty()) {
 			throw new IllegalArgumentException(
 					"Invalid site id: \"" + value + "\" (empty; enter a site id or All)");

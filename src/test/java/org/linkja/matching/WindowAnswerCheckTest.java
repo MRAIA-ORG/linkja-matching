@@ -19,7 +19,7 @@ class WindowAnswerCheckTest {
 		IllegalArgumentException error = assertThrows(
 				IllegalArgumentException.class,
 				() -> GlobalMatchTasks.parseGlobalIdSeed(answer));
-		if (answer.trim().isEmpty()) {
+		if (answer.isBlank()) {
 			assertTrue(error.getMessage().contains("empty"), error.getMessage());
 		}
 		assertTrue(error.getMessage().contains(answer), error.getMessage());
@@ -34,7 +34,7 @@ class WindowAnswerCheckTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "", "   " })
+	@ValueSource(strings = { "", "   ", "\u3000", "\u2003 " })
 	void parseSiteIdRejectsEmptyAndBlankAnswersAndNamesThem(String answer) {
 		IllegalArgumentException error = assertThrows(
 				IllegalArgumentException.class,
