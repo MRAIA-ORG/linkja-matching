@@ -262,12 +262,13 @@ class MatchStepFailureTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "missing", "empty", "incorrect" })
+	@ValueSource(strings = { "missing", "empty", "incorrect", "negative" })
 	void aBadSeedFileStopsEachStepBeforeChangingData(String state) throws Exception {
 		switch (state) {
 		case "missing" -> Files.delete(seedFile);
 		case "empty" -> Files.write(seedFile, List.of());
 		case "incorrect" -> Files.writeString(seedFile, "not-a-seed\n");
+		case "negative" -> Files.writeString(seedFile, "-5 | x\n");
 		default -> throw new IllegalArgumentException(state);
 		}
 		Path inputFile = root.resolve("data/input/hashes_001.csv");
