@@ -263,6 +263,24 @@ class MatchStepFailureTest {
 				() -> assertEquals(5, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P1'")));
 	}
 
+	/** The IDs of an earlier match can be negative, from a negative value in the seed file. */
+	@ParameterizedTest
+	@CsvSource({
+			"-4, -3",
+			"4, 3" })
+	void theMatchStepReplacesTheIdsOfAnEarlierMatch(int first, int second) throws Exception {
+		Files.write(seedFile, List.of("100 | start"));
+		insert(first, "P1", "a");
+		insert(second, "P2", "b");
+
+		Run run = run("--match", "3");
+
+		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
+				() -> assertEquals(101, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P1'")),
+				() -> assertEquals(102, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P2'")));
+	}
+
 	@ParameterizedTest
 	@CsvSource({
 			"4, hash1, hash2",
