@@ -32,8 +32,11 @@ import org.junit.jupiter.api.io.TempDir;
  * A: four rows. hash1 makes two groups of two rows. hash2 joins them.
  * B: six rows. hash1 makes three groups of two rows. hash3 joins them.
  * C: two rows that match only in hash2, after the join of A in that column.
- * D: two rows that match only in hash4, a column after the two joins.
+ * D: two rows that match only in hash5, a column after the two joins.
  * E: one row with no match.
+ *
+ * The load step keeps a row out of the match when hash3 and hash4 are both
+ * empty. So each row has its own hash4 value, which matches no other row.
  *
  * The load step waits one second for each index, so this test takes more than
  * 15 seconds.
@@ -49,7 +52,7 @@ class JoinMatchGroupsTest {
 
 	@Test
 	void oneGlobalIdForEachPersonAfterGroupsJoin(@TempDir Path root) throws Exception {
-		// person, hash1, hash2, hash3, hash4 (0 = empty)
+		// person, hash1, hash2, hash3, hash5 (0 = empty)
 		row("A", 11, 20, 0, 0);
 		row("A", 12, 20, 0, 0);
 		row("A", 12, 20, 0, 0);
@@ -86,8 +89,10 @@ class JoinMatchGroupsTest {
 				() -> assertEquals(rowsOfPerson.size(), allIds.size(), "each person has a different Global ID: " + ids));
 	}
 
-	private void row(String person, int... hashes) {
-		String pid = hex(1000 + nextRow++);
+	private void row(String person, int hash1, int hash2, int hash3, int hash5) {
+		int rowNumber = nextRow++;
+		String pid = hex(1000 + rowNumber);
+		int[] hashes = { hash1, hash2, hash3, 4000 + rowNumber, hash5 };
 		rowsOfPerson.computeIfAbsent(person, p -> new ArrayList<>()).add(pid);
 		StringBuilder line = new StringBuilder("001,Test Project," + pid);
 		for (int column = 0; column < 10; column++) {
