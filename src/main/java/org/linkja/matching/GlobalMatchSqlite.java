@@ -709,7 +709,7 @@ public class GlobalMatchSqlite {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
-		String sqlUpdate = "UPDATE GlobalMatch SET globalId = 0 WHERE globalId > 0";
+		String sqlUpdate = "UPDATE GlobalMatch SET globalId = 0 WHERE globalId <> 0";
 		try (PreparedStatement pstmt = db.prepareStatement(sqlUpdate)) {
 			pstmt.setFetchSize(1000); // number of rows to be fetched when needed
 			pstmt.executeUpdate(); // execute sql statement
