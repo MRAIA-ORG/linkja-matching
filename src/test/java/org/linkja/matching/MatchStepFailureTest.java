@@ -374,6 +374,50 @@ class MatchStepFailureTest {
 				() -> assertTrue(Files.readString(seedFile).startsWith("6 | ")));
 	}
 
+	@ParameterizedTest
+	@ValueSource(strings = { "--load", "--match 3", "--report All" })
+	void aNegativeSeedOptionStopsEachStepBeforeChangingData(String step) throws Exception {
+		// with no refusal, each of the three steps runs and changes this project
+		Files.write(seedFile, List.of("8 | start"));
+		insert(7, "P1", "a");
+		insert(7, "P2", "a");
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
+		Path inputFile = root.resolve("data/input/hashes_001.csv");
+		Files.write(inputFile, List.of(
+				"siteid,projectid,PIDHASH,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10",
+				loadRow()));
+		List<String> args = new ArrayList<>(List.of(step.split(" ")));
+		args.addAll(List.of("--seed", "-7"));
+
+		Run run = run(args.toArray(String[]::new));
+
+		assertAll(
+				() -> assertNotEquals(0, run.exitCode(), run.console()),
+				() -> assertTrue(run.console().lines().anyMatch(line -> line.contains("--seed") && line.contains("-7")),
+						"no line with \"--seed\" and \"-7\": " + run.console()),
+				() -> assertTrue(Files.exists(inputFile), "input file was moved"),
+				() -> assertEquals(2, queryInt("SELECT COUNT(*) FROM GlobalMatch")),
+				() -> assertEquals(2, queryInt("SELECT COUNT(*) FROM GlobalMatch WHERE globalId = 7")),
+				() -> assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'")),
+				() -> assertEquals(List.of("8 | start"), Files.readAllLines(seedFile), "the seed file changed"),
+				() -> assertNoReport());
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			"0, 101",
+			"5, 6" })
+	void aSeedOptionOf0UsesTheSeedFileAndALargerOneReplacesIt(String seed, int id) throws Exception {
+		Files.write(seedFile, List.of("100 | start"));
+		insert(0, "P1", "a");
+
+		Run run = run("--match", "3", "--seed", seed);
+
+		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
+				() -> assertEquals(id, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P1'")));
+	}
+
 	@Test
 	void loadButtonInWindowWorksWithNoSeedFile() throws Exception {
 		Files.delete(seedFile);
