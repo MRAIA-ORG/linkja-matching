@@ -230,13 +230,11 @@ public class GlobalMatchTasks extends Application {
 						return null;
 					}
 				};
-				message.textProperty().bind(task1.messageProperty());	// bind message area for communication
-				runStatus.textProperty().bind(task1.stateProperty().asString());	// bind runStatus label for communication
 				//runStatus.textProperty().bind(task1.runningProperty().asString());	// bind runStatus label for communication
 				//runStatus.textProperty().bind(
 				//		new When(task1.runningProperty().asString().isEqualTo("true")).then("Running")
 				//		.otherwise("Idle"));
-				new Thread(task1).start();								// start task in new thread
+				StepTaskRunner.start(task1, message, runStatus, inputButton, matchButton, reportButton);								// start task in new thread
 				// end of task1 in separate thread
 			}
 		});
@@ -283,10 +281,8 @@ public class GlobalMatchTasks extends Application {
 						return null;
 					}
 				};
-				message.textProperty().bind(task2.messageProperty());	// bind message area for communication
-				runStatus.textProperty().bind(task2.stateProperty().asString());	// bind runStatus label for communication
 				//runStatus.textProperty().bind(task2.runningProperty().asString());	// bind run status label for communication
-				new Thread(task2).start();
+				StepTaskRunner.start(task2, message, runStatus, inputButton, matchButton, reportButton);
 				// end of task2 in separate thread
 			}
 		});
@@ -330,10 +326,8 @@ public class GlobalMatchTasks extends Application {
 						return null;
 					}
 				};
-				message.textProperty().bind(task3.messageProperty());	// bind message area for communication
-				runStatus.textProperty().bind(task3.stateProperty().asString());	// bind runStatus label for communication
 				//runStatus.textProperty().bind(task3.runningProperty().asString());	// bind run status label for communication
-				new Thread(task3).start();
+				StepTaskRunner.start(task3, message, runStatus, inputButton, matchButton, reportButton);
 				// end of task3 in separate thread
 			}
 		});
