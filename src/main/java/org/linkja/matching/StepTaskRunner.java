@@ -20,8 +20,8 @@ final class StepTaskRunner {
 		task.setOnSucceeded(event -> setButtonsDisabled(false, buttons));
 		task.setOnFailed(event -> setButtonsDisabled(false, buttons));
 		task.setOnCancelled(event -> setButtonsDisabled(false, buttons));
-		message.textProperty().bind(task.messageProperty());
-		runStatus.textProperty().bind(task.stateProperty().asString());
+		message.textProperty().bind(task.messageProperty());	// bind message area for communication
+		runStatus.textProperty().bind(task.stateProperty().asString());	// bind runStatus label for communication
 		new Thread(task).start();
 	}
 
