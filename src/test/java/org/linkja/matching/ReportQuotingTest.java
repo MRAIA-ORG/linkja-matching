@@ -3,14 +3,9 @@ package org.linkja.matching;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -50,23 +45,17 @@ class ReportQuotingTest {
 	private Path input;
 	private Path output;
 	private Path configFile;
-	private Path database;
 
 	private record Run(int exitCode, String console) {
 	}
 
 	@BeforeEach
 	void createProject() throws Exception {
-		Path data = Files.createDirectories(root.resolve("data"));
-		input = Files.createDirectories(data.resolve("input"));
-		Files.createDirectories(data.resolve("processed"));
-		output = Files.createDirectories(data.resolve("output"));
-		database = data.resolve("matching.db");
-		Path config = Files.createDirectories(root.resolve("config"));
-		configFile = config.resolve("global-match.properties");
+		TwoProjectTestSupport.createProject(root, "0 | start");
+		input = root.resolve("data/input");
+		output = root.resolve("data/output");
+		configFile = root.resolve("config/global-match.properties");
 		writeConfig(".txt");
-		Files.write(config.resolve("global-match-globalId.txt"), List.of("0 | start"));
-		createSchema();
 	}
 
 	@Test
@@ -197,6 +186,7 @@ class ReportQuotingTest {
 				() -> assertEquals("\"Pro, ject\"", ReportLineFormat.formatField("\"Pro, ject\"")),
 				() -> assertEquals("\"Pro, \"\"A\"\" ject\"", ReportLineFormat.formatField("\"Pro, \"\"A\"\" ject\"")),
 				() -> assertEquals("\"\"\"a\"\", \"\"b\"\"\"", ReportLineFormat.formatField("\"a\", \"b\"")),
+				() -> assertEquals("\"\"\"x, 5\"\"\"\"\"", ReportLineFormat.formatField("\"x, 5\"\"")),
 				() -> assertEquals("\"\"\"Pro, ject\"", ReportLineFormat.formatField("\"Pro, ject")),
 				() -> assertEquals("\"Pro, ject\"\"\"", ReportLineFormat.formatField("Pro, ject\"")),
 				() -> assertEquals("a\"b", ReportLineFormat.formatField("a\"b")));
@@ -259,24 +249,5 @@ class ReportQuotingTest {
 			throw new IllegalStateException("the run did not end: " + Files.readString(console));
 		}
 		return new Run(process.exitValue(), Files.readString(console, StandardCharsets.UTF_8));
-	}
-
-	private void sql(String statementText) throws SQLException {
-		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database);
-				Statement statement = db.createStatement()) {
-			statement.execute(statementText);
-		}
-	}
-
-	private void createSchema() throws Exception {
-		String ddl;
-		try (InputStream in = ReportQuotingTest.class.getResourceAsStream("/GlobalMatchDDL-v2.txt")) {
-			ddl = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-		}
-		for (String statement : ddl.split(";")) {
-			if (statement.trim().startsWith("CREATE")) {
-				sql(statement);
-			}
-		}
 	}
 }
