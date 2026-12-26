@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -50,7 +50,7 @@ class SingleColumnMatchRulesTest {
 				() -> assertEquals(ids.get(lowA), ids.get(lowB), "low pair should share an ID: " + ids),
 				() -> assertEquals(ids.get(highA), ids.get(highB), "last triple should flush at EOF: " + ids),
 				() -> assertEquals(ids.get(highA), ids.get(highC), "last triple should include third row: " + ids),
-				() -> assertEquals(3, Set.of(ids.get(lowA), ids.get(single), ids.get(highA)).size(),
+				() -> assertEquals(3, Stream.of(ids.get(lowA), ids.get(single), ids.get(highA)).distinct().count(),
 						"two groups and singleton should have 3 distinct IDs: " + ids));
 	}
 

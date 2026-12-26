@@ -10,7 +10,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.io.TempDir;
@@ -80,7 +79,7 @@ class MultiColumnMatchRulesTest {
 				() -> assertEquals(ids.get(lowA), ids.get(lowB), "low pair should share an ID: " + ids),
 				() -> assertEquals(ids.get(highA), ids.get(highB), "last triple should flush at EOF: " + ids),
 				() -> assertEquals(ids.get(highA), ids.get(highC), "last triple should include third row: " + ids),
-				() -> assertEquals(3, Set.of(ids.get(lowA), ids.get(single), ids.get(highA)).size(),
+				() -> assertEquals(3, Stream.of(ids.get(lowA), ids.get(single), ids.get(highA)).distinct().count(),
 						"two groups and singleton should have 3 distinct IDs: " + ids));
 	}
 
@@ -124,6 +123,28 @@ class MultiColumnMatchRulesTest {
 				() -> assertTrue(ids.values().stream().allMatch(id -> id > 0), "all IDs should be positive: " + ids),
 				() -> assertEquals(4, new HashSet<>(ids.values()).size(),
 						"Shape 1 rule " + rule + " should not cross-match columns: " + ids));
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			"0, 1, 2",
+			"1, 1, 2",
+			"2, 3, 4" })
+	void doesNotCrossMatchAtColumnScanBoundary(int rule, int firstCol, int secondCol) throws Exception {
+		MatchRuleTestSupport support = MatchRuleTestSupport.create(root, "0 | start");
+		String boundary = MatchRuleTestSupport.hex(10);
+
+		int rowA = support.insertRow(Map.of(firstCol, boundary, secondCol, MatchRuleTestSupport.highHex(99)));
+		int rowB = support.insertRow(Map.of(firstCol, MatchRuleTestSupport.hex(1), secondCol, boundary));
+
+		support.runMatch(rule);
+		Map<Integer, Integer> ids = support.globalIdsByRowId();
+
+		assertAll(
+				() -> assertTrue(ids.get(rowA) > 0 && ids.get(rowB) > 0, "all IDs should be positive: " + ids),
+				() -> assertNotEquals(ids.get(rowA), ids.get(rowB),
+						"Shape 1 rule " + rule + " should not carry state from hash" + firstCol + " to hash"
+								+ secondCol + ": " + ids));
 	}
 
 	@ParameterizedTest
