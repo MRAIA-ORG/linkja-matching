@@ -33,8 +33,15 @@ public class DecryptFiles {
         }
         Files.move(partialPath, csvPath, StandardCopyOption.REPLACE_EXISTING);
       }
-      catch (LinkjaException | IOException | RuntimeException exc) {
+      catch (LinkjaException exc) {
         throw new LinkjaException(String.format("%s: %s", printableFilePath, exc.getMessage()));
+      }
+      catch (IOException | RuntimeException exc) {
+        String reason = exc.getMessage();
+        String detail = (reason == null || reason.isEmpty())
+          ? exc.getClass().getSimpleName()
+          : exc.getClass().getSimpleName() + ": " + reason;
+        throw new LinkjaException(String.format("%s: %s", printableFilePath, detail));
       }
       finally {
         Files.deleteIfExists(partialPath);
@@ -43,7 +50,12 @@ public class DecryptFiles {
 
   /** The path of the CSV file that decrypt writes for an encrypted file. */
   static Path csvPath(File encryptedFile, String encryptedFileSuffix) {
-      return Paths.get(encryptedFile.getAbsolutePath().replace(encryptedFileSuffix, ".csv"));
+      Path encryptedPath = encryptedFile.toPath().toAbsolutePath();
+      String fileName = encryptedPath.getFileName().toString();
+      String csvFileName = fileName.endsWith(encryptedFileSuffix)
+        ? fileName.substring(0, fileName.length() - encryptedFileSuffix.length()) + ".csv"
+        : fileName + ".csv";
+      return encryptedPath.resolveSibling(csvFileName);
   }
 
   /**
@@ -74,8 +86,10 @@ public class DecryptFiles {
       // Read and validate the file header before streaming the fixed-size hash blocks.
       EncryptedHashFileMetadata metadata = readMetadata(inputStream, privateKeyFile);
 
-      checkName("site ID", metadata.getSiteId().trim());
-      checkName("project ID", metadata.getProjectId().trim());
+      String siteId = metadata.getSiteId().trim();
+      String projectId = metadata.getProjectId().trim();
+      checkName("site ID", siteId);
+      checkName("project ID", projectId);
 
       csvPrinter.print("siteid");
       csvPrinter.print("projectid");
@@ -86,10 +100,6 @@ public class DecryptFiles {
         csvPrinter.print(String.format("hash%d", columnCounter));
       }
       csvPrinter.println();
-
-      // Write out the site ID and project ID
-      csvPrinter.print(metadata.getSiteId().trim());
-      csvPrinter.print(metadata.getProjectId().trim());
 
       // Note that inputStream will have progressed as we read out the metadata.  At this point we can just read fixed-size
       // blocks from the input stream and begin the decryption process.
@@ -108,6 +118,11 @@ public class DecryptFiles {
             dataSize, HASH_BLOCK_SIZE, readBlocks));
         }
 
+        if (tokenCounter == 1) {
+          csvPrinter.print(siteId);
+          csvPrinter.print(projectId);
+        }
+
         readBlocks++;
 
         if (isEmptyBlock(data, readBlocks)) {
@@ -124,12 +139,6 @@ public class DecryptFiles {
           rowCounter++;      // Progress to the next row
           tokenCounter = 1;  // Reset to start over
           csvPrinter.println();
-
-          // When we start a new line, if we have more data to process we need to prefix it with the site ID and project ID
-          if (readBlocks < expectedBlocks) {
-            csvPrinter.print(metadata.getSiteId().trim());
-            csvPrinter.print(metadata.getProjectId().trim());
-          }
         }
       }
 

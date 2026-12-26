@@ -93,43 +93,50 @@ public class DecryptFilesRunner {
     List<File> readableFiles = new ArrayList<>();
     Map<String, List<String>> signatureGroups = new LinkedHashMap<>();
 
-    for (File file : fileList) {
-      try {
-        String signature = readSignature(file, privateKeyFile);
-        signatureGroups.computeIfAbsent(signature, ignored -> new ArrayList<>()).add(file.getName());
-        readableFiles.add(file);
-      }
-      catch (Exception exc) {
-        failures.add(formatFailure(file, encryptedFileSuffix, exc.getMessage()));
-      }
-    }
-
-    if (signatureGroups.size() > 1) {
-      printFailures(failures, fileList.length);
-      System.out.println("The groups of hash files used different library secrets. This run wrote no CSV file.");
-      System.out.println("Each site can compare the signature that linkja-hashing --version prints.");
-      int groupNumber = 1;
-      for (List<String> group : signatureGroups.values()) {
-        System.out.println(String.format("Group %d: %s", groupNumber++, String.join(", ", group)));
-      }
-      for (File file : readableFiles) {
-        String olderCsv = olderCsvLine(file, encryptedFileSuffix);
-        if (olderCsv != null) {
-          System.out.println(olderCsv);
+    try {
+      for (File file : fileList) {
+        try {
+          String signature = readSignature(file, privateKeyFile);
+          signatureGroups.computeIfAbsent(signature, ignored -> new ArrayList<>()).add(file.getName());
+          readableFiles.add(file);
+        }
+        catch (Exception exc) {
+          failures.add(formatFailure(file, encryptedFileSuffix, exc.getMessage()));
         }
       }
-      System.exit(1);
-    }
 
-    for (File file : readableFiles) {
-      System.out.printf("Processing %s\r\n", file.getAbsolutePath());
-      try {
-        DecryptFiles.decrypt(file, privateKeyFile, encryptedFileSuffix);
+      if (signatureGroups.size() > 1) {
+        printFailures(failures, fileList.length);
+        System.out.println("The groups of hash files used different library secrets. This run wrote no CSV file.");
+        System.out.println("Each site can compare the signature that linkja-hashing --version prints.");
+        int groupNumber = 1;
+        for (List<String> group : signatureGroups.values()) {
+          System.out.println(String.format("Group %d: %s", groupNumber++, String.join(", ", group)));
+        }
+        for (File file : readableFiles) {
+          String olderCsv = olderCsvLine(file, encryptedFileSuffix);
+          if (olderCsv != null) {
+            System.out.println(olderCsv);
+          }
+        }
+        System.exit(1);
       }
-      catch (Exception exc) {
-        // The message starts with the path of the file. We proceed with the next file.
-        failures.add(formatFailure(file, encryptedFileSuffix, exc.getMessage()));
+
+      for (File file : readableFiles) {
+        System.out.printf("Processing %s\r\n", file.getAbsolutePath());
+        try {
+          DecryptFiles.decrypt(file, privateKeyFile, encryptedFileSuffix);
+        }
+        catch (Exception exc) {
+          // The message starts with the path of the file. We proceed with the next file.
+          failures.add(formatFailure(file, encryptedFileSuffix, exc.getMessage()));
+        }
       }
+    }
+    catch (UnsatisfiedLinkError exc) {
+      System.out.println("Unable to load the native linkjacrypto library: " + exc.getMessage());
+      System.out.println("Run Java with -Djava.library.path=<folder> pointing to the folder that holds the linkjacrypto library.");
+      System.exit(1);
     }
 
     if (!failures.isEmpty()) {
