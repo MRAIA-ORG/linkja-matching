@@ -33,9 +33,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Checks the report error message when the seed file is missing, and checks
- * that existing bad, unreadable, or broken-symlink seed files and the load and
- * match steps keep their existing seed error text.
+ * Checks the report error message when the seed file is missing, empty, or
+ * damaged, and checks that unreadable or broken-symlink seed files and the
+ * load and match steps with a missing seed file keep their existing seed error
+ * text.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class ReportMissingSeedMessageTest {
@@ -108,10 +109,17 @@ class ReportMissingSeedMessageTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "empty", "damaged" })
-	void reportWithEmptyOrDamagedSeedFileKeepsExistingMessage(String state) throws Exception {
+	void reportWithEmptyOrDamagedSeedFileShowsSafeSeedGuidance(String state) throws Exception {
+		String expectedDetail;
 		switch (state) {
-		case "empty" -> Files.write(seedFile, List.of());
-		case "damaged" -> Files.writeString(seedFile, "not-a-seed\n");
+		case "empty" -> {
+			Files.write(seedFile, List.of());
+			expectedDetail = "seed file is empty";
+		}
+		case "damaged" -> {
+			Files.writeString(seedFile, "not-a-seed\n");
+			expectedDetail = "not-a-seed";
+		}
 		default -> throw new IllegalArgumentException(state);
 		}
 		insert(0, "P1", "a");
@@ -119,7 +127,11 @@ class ReportMissingSeedMessageTest {
 		Run run = run("--report", "All");
 		String log = readLog();
 
-		assertExistingSeedFailure(run, log);
+		assertAll(
+				() -> assertNotEquals(0, run.exitCode(), run.console()),
+				() -> assertSafeSeedGuidance(run.console(), expectedDetail),
+				() -> assertSafeSeedGuidance(log, expectedDetail),
+				() -> assertNoReport());
 	}
 
 	@Test
@@ -206,6 +218,16 @@ class ReportMissingSeedMessageTest {
 	private static void assertMissingSeedGuidance(String text) {
 		String line = findLineContainingAll(text, SEED_FILE_NAME, "seed file", MISSING_REPORT_GUIDANCE,
 				"no lower than the highest Global ID", "earlier reports", "Global Id ending seed", "match logs");
+		assertFalse(line.toLowerCase(Locale.ROOT).contains("database"), line);
+		assertFalse(line.toLowerCase(Locale.ROOT).contains("globalmatch"), line);
+	}
+
+	private static void assertSafeSeedGuidance(String text, String detail) {
+		String line = findLineContainingAll(text, "seed file step failed", SEED_FILE_NAME, detail,
+				MISSING_REPORT_GUIDANCE, "--seed", "seed box", "no lower than the highest Global ID",
+				"earlier report", "Global Id ending seed", "match logs", "replace all earlier reports",
+				"new Global IDs", "repeat earlier ones", Integer.toString(Integer.MAX_VALUE));
+		assertFalse(line.contains("does not exist"), line);
 		assertFalse(line.toLowerCase(Locale.ROOT).contains("database"), line);
 		assertFalse(line.toLowerCase(Locale.ROOT).contains("globalmatch"), line);
 	}
