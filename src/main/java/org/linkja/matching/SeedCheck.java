@@ -120,7 +120,8 @@ final class SeedCheck {
 			int lowestId = rs.getInt(1);
 			if (lowestId < 0) {
 				return "report step failed: GlobalMatch holds a negative Global ID (" + lowestId
-						+ "). Run the match step with a new seed above 0 (--seed, or the seed box in the window).";
+						+ "). Run the match step with a new seed above 0 (--seed, or the seed box in the window)."
+						+ " The new Global IDs can repeat IDs from earlier reports, so replace all earlier reports with new reports.";
 			}
 			int highestId = rs.getInt(2);
 			if (highestId > lastUsedId) {

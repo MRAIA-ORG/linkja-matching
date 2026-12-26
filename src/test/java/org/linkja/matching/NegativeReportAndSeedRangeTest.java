@@ -33,6 +33,9 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 @Execution(ExecutionMode.CONCURRENT)
 class NegativeReportAndSeedRangeTest {
 
+	private static final String REPLACE_REPORTS_WARNING =
+			"The new Global IDs can repeat IDs from earlier reports, so replace all earlier reports with new reports.";
+
 	@TempDir
 	Path root;
 	private Path output;
@@ -97,6 +100,21 @@ class NegativeReportAndSeedRangeTest {
 	}
 
 	@Test
+	void reportRefusesNegativeOneGlobalId() throws Exception {
+		List<String> seed = List.of("10 | start");
+		Files.write(seedFile, seed);
+		insert(5, "P1", "a");
+		insert(-1, "P2", "b");
+
+		Run run = run("--report", "All");
+
+		assertAll(
+				() -> assertStoppedWithGuidance(run, "-1"),
+				() -> assertNoReport(),
+				() -> assertEquals(seed, Files.readAllLines(seedFile), "the seed file changed"));
+	}
+
+	@Test
 	void windowReportRefusesNegativeGlobalIdsAndShowsGuidance() throws Exception {
 		List<String> seed = List.of("10 | start");
 		Files.write(seedFile, seed);
@@ -109,9 +127,10 @@ class NegativeReportAndSeedRangeTest {
 		assertAll(
 				() -> assertEquals(0, run.exitCode(), run.console()),
 				() -> assertLineContainsAll(run.console(), "report step failed", "-3", "new seed above 0", "--seed",
-						"seed box"),
+						"seed box", REPLACE_REPORTS_WARNING),
 				() -> assertTrue(run.console().contains("Log file: "), run.console()),
-				() -> assertLineContainsAll(log, "report step failed", "-3", "new seed above 0", "--seed", "seed box"),
+				() -> assertLineContainsAll(log, "report step failed", "-3", "new seed above 0", "--seed", "seed box",
+						REPLACE_REPORTS_WARNING),
 				() -> assertNoReport(),
 				() -> assertEquals(seed, Files.readAllLines(seedFile), "the seed file changed"));
 	}
@@ -182,7 +201,8 @@ class NegativeReportAndSeedRangeTest {
 		assertNotEquals(0, run.exitCode(), run.console());
 		String log = readLog();
 		for (String text : List.of(run.console(), log)) {
-			assertLineContainsAll(text, "report step failed", negativeId, "new seed above 0", "--seed", "seed box");
+			assertLineContainsAll(text, "report step failed", negativeId, "new seed above 0", "--seed", "seed box",
+					REPLACE_REPORTS_WARNING);
 		}
 	}
 
