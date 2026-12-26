@@ -25,9 +25,9 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -99,8 +99,7 @@ public class GlobalMatchSqlite {
 	private static boolean tempTableAllKeyCreated = false;
 	private static String tempMessage;
 
-	private Map<Integer, Set<Integer>> patGlobalIdMap; // holds patient matches
-	private Map<Integer, Integer> patGlobalIdMapLink; // holds link to patient matches
+	private MatchGroups matchGroups; // holds patient match groups
 	private static List<Integer> matchSequence; // holds match rules to run
 
 	protected final static Map<Integer, String> matchRule = new HashMap<Integer, String>();
@@ -592,8 +591,7 @@ public class GlobalMatchSqlite {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
-		patGlobalIdMap = new HashMap<Integer, Set<Integer>>(750000, 0.90f); //declare initial capacity and load factor
-		patGlobalIdMapLink = new HashMap<Integer, Integer>(750000, 0.90f); //declare initial capacity and load factor
+		matchGroups = new MatchGroups();
 
 		String part = "the Global ID reset, so the IDs of the earlier match are still in the database";
 		try {
@@ -713,28 +711,16 @@ public class GlobalMatchSqlite {
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
-		patGlobalIdMapCount = patGlobalIdMap.size(); // get size of matched pat groups
+		patGlobalIdMapCount = matchGroups == null ? 0 : matchGroups.size(); // get size of matched pat groups
 		tempMessage = "Found " + patGlobalIdMapCount + " matching patient groups";
 		writeLog(logInfo, tempMessage, true);
 		if (patGlobalIdMapCount == 0) { // quit now if no matched patients
 			return;
 		}
-		// consolidate matching patients from patGlobalIdMap
-		ArrayList<Set<Integer>> patIdArray = new ArrayList<Set<Integer>>(750000); // holds match groups of unique pats
-
-		patGlobalIdMapCount = 0;
-		for (Map.Entry<Integer, Set<Integer>> entry : patGlobalIdMap.entrySet()) { // loop thru each entry in map
-			patGlobalIdMapCount++;
-			//Integer key1 = entry.getKey();
-			Set<Integer> patSet = entry.getValue(); // get matching pats in this group
-			patIdArray.add(patSet); // add new entry in consolidated array
-		}
+		ArrayList<Set<Integer>> patIdArray = matchGroups.drainGroups(); // holds match groups and clears maps
 		tempMessage = "consolidated matching patient groups to " + patIdArray.size();
 		writeLog(logInfo, tempMessage, true);
-
-		patGlobalIdMap.clear(); // clear hashmap to save memory
-		patGlobalIdMapLink.clear(); // clear to save memory
-		ArrayList<GlobalIdGroup> globalIdArray = new ArrayList<GlobalIdGroup>(750000); //holds matching pats and globalID
+		ArrayList<GlobalIdGroup> globalIdArray = new ArrayList<GlobalIdGroup>(patIdArray.size()); //holds matching pats and globalID
 		StringBuilder sb1 = new StringBuilder(); // holds string with all pat ids of set
 
 		// loop thru each consolidated set, find any existing global ids, give same global id to all in set
@@ -755,31 +741,30 @@ public class GlobalMatchSqlite {
 					sb1.append(delimComma + num.toString());
 				}
 			}
+			int minAliasGlobalId = 0;
 			Integer maxGlobalId = 0;
 			String sql1 = "SELECT globalId FROM GlobalMatch WHERE id IN (" + sb1.toString() + ")"; // create sql
 			try (PreparedStatement pstmt1 = db.prepareStatement(sql1)) { // check if any already have global id
 				pstmt1.setFetchSize(100); //number of rows to be fetched when needed
 				ResultSet resultSet = pstmt1.executeQuery();
-				while (resultSet.next()) { // get max global Id from this group
-					Integer currGlobalId = resultSet.getInt("globalId");
+				while (resultSet.next()) { // pick smallest alias id if present, else max globalId
+					int currGlobalId = resultSet.getInt("globalId");
 					if (currGlobalId > 0) {
 						if (currGlobalId < patAliasGlobalIdCutoff) {
-							maxGlobalId = currGlobalId; // if alias pat global id found, use that for all
-							break; // exit loop with alias pat global id
+							if (minAliasGlobalId == 0 || currGlobalId < minAliasGlobalId) {
+								minAliasGlobalId = currGlobalId;
+							}
 						} else if (maxGlobalId < currGlobalId) {
-							maxGlobalId = currGlobalId; // else keep track of max globalId
+							maxGlobalId = currGlobalId;
 						}
 					}
 				}
 				if (resultSet != null) {
 					resultSet.close();
 				}
-				//} catch (SQLiteException e) {
-				//System.out.println("SQLite error code: " + e.getErrorCode());
-				//if (e.getErrorCode() == SQLiteErrorCode.SQLITE_BUSY.code) { }
-				//if (e.getErrorCode() == SQLiteErrorCode.SQLITE_CONSTRAINT.code) { }
-				//if (code.equals(SQLiteErrorCode.SQLITE_NOTADB) || code.equals(SQLiteErrorCode.SQLITE_CORRUPT)) { }
-				//stopProcess(e.getMessage());
+			}
+			if (minAliasGlobalId > 0) {
+				maxGlobalId = minAliasGlobalId;
 			}
 
 			if (maxGlobalId == 0) { // if no global id found
@@ -878,8 +863,11 @@ public class GlobalMatchSqlite {
 	}
 
 	public void assignPatientAliasGlobalIds() throws SQLException {
-		Map<String, Integer> patAliasMap = new HashMap<String, Integer>(1000);
-		String lastPat = "xx";
+		patAliasGlobalIdCutoff = 0;
+		if (matchGroups == null) {
+			matchGroups = new MatchGroups();
+		}
+		List<List<Integer>> aliasGroups = new ArrayList<List<Integer>>();
 		int recordsRead = 0;
 		int patAliasMapCount = 0;
 		if (db == null) {
@@ -888,62 +876,89 @@ public class GlobalMatchSqlite {
 		tempMessage = "patient alias match starting";
 		writeLog(logBegin, tempMessage, true);
 
-		// query database
-		String sqlQuery = "SELECT pidhash,siteId,projectId,id FROM GlobalMatch INDEXED BY pidindex"; // create prepared statement
+		String sqlQuery = "SELECT pidhash,siteId,projectId,id FROM GlobalMatch INDEXED BY pidindex "
+				+ "ORDER BY pidhash,siteId,projectId,id";
 		try (PreparedStatement pstmt = db.prepareStatement(sqlQuery)) {
-			pstmt.setFetchSize(1000); //number of rows to be fetched when needed
-			ResultSet resultSet = pstmt.executeQuery(); // executeQuery
-			int columnCount = resultSet.getMetaData().getColumnCount(); // get column count
-			while (resultSet.next()) {
-
-				recordsRead++;
-				StringBuilder sb1 = new StringBuilder();
-				for (int k = 1; k < columnCount; k++) { //make up key to compare, all but last column
-					sb1.append(resultSet.getString(k) + delimPipe);
+			pstmt.setFetchSize(1000);
+			try (ResultSet resultSet = pstmt.executeQuery()) {
+				String lastPid = null;
+				String lastSite = null;
+				String lastProject = null;
+				int lastRowId = 0;
+				List<Integer> currentGroup = new ArrayList<Integer>();
+				while (resultSet.next()) {
+					recordsRead++;
+					String pid = resultSet.getString(1);
+					String site = resultSet.getString(2);
+					String project = resultSet.getString(3);
+					int rowId = resultSet.getInt(4);
+					if (recordsRead > 1 && Objects.equals(pid, lastPid) && Objects.equals(site, lastSite)
+							&& Objects.equals(project, lastProject)) {
+						patAliasMapCount++;
+						if (currentGroup.isEmpty()) {
+							currentGroup.add(lastRowId);
+						}
+						currentGroup.add(rowId);
+					} else if (!currentGroup.isEmpty()) {
+						aliasGroups.add(currentGroup);
+						currentGroup = new ArrayList<Integer>();
+					}
+					lastPid = pid;
+					lastSite = site;
+					lastProject = project;
+					lastRowId = rowId;
 				}
-				String currentPat = sb1.toString(); // get all parts to key for pat, all required columns, should be non null
-				//currRowId = resultSet.getInt("id");		// get row id in last column
-
-				if (currentPat.equals(lastPat)) { //if key is =, means patients match
-					patAliasMapCount++;
-					patAliasMap.merge(currentPat, 1, Integer::sum); // add 1 to this pat, stores if not there
+				if (!currentGroup.isEmpty()) {
+					aliasGroups.add(currentGroup);
 				}
-				lastPat = currentPat; // save current patient key for next loop
-			}
-			if (resultSet != null) {
-				resultSet.close();
 			}
 		}
 		tempMessage = "records processed: " + recordsRead + "  pat alias matches found: " + patAliasMapCount;
-		writeLog(logInfo, tempMessage, true); // write to log
+		writeLog(logInfo, tempMessage, true);
 
-		Integer patAliasLastGlobalId = 0;
-		// loop thru patAliasMap entries to assign global ids
-		for (String patPidKey : patAliasMap.keySet()) { // only need map key not value
-
-			Integer nextGlobalId = nextGlobalId(); // get next global id
-			patAliasLastGlobalId = nextGlobalId;
-
-			String[] keyPart = patPidKey.split("\\|", -1); // split key
-
-			String sql2 = "UPDATE GlobalMatch INDEXED BY pidindex "
-					+ "SET globalId = ? WHERE pidhash = ? AND siteId = ? AND projectId = ?";
-			try (PreparedStatement pstmt2 = db.prepareStatement(sql2)) {
-				pstmt2.setInt(1, nextGlobalId); // set the corresponding params
-				pstmt2.setString(2, keyPart[0]); // set pid
-				pstmt2.setString(3, keyPart[1]); // set site id
-				pstmt2.setString(4, keyPart[2]); // set project id
-				pstmt2.executeUpdate(); // update these record
+		int patAliasLastGlobalId = 0;
+		if (!aliasGroups.isEmpty()) {
+			int cutoff;
+			boolean previousAutoCommit = db.getAutoCommit();
+			doAutoCommit(false);
+			try (PreparedStatement pstmt2 = db.prepareStatement("UPDATE GlobalMatch SET globalId = ? WHERE id = ?")) {
+				for (List<Integer> group : aliasGroups) {
+					int nextGlobalId = nextGlobalId();
+					patAliasLastGlobalId = nextGlobalId;
+					for (Integer rowId : group) {
+						pstmt2.setInt(1, nextGlobalId);
+						pstmt2.setInt(2, rowId);
+						pstmt2.executeUpdate();
+					}
+				}
+				cutoff = nextAliasGlobalIdCutoff(patAliasLastGlobalId);
+				db.commit();
+			} catch (SQLException | RuntimeException e) {
+				try {
+					db.rollback();
+				} catch (SQLException rollbackError) {
+					e.addSuppressed(rollbackError);
+				}
+				throw e;
+			} finally {
+				try {
+					if (!db.isClosed()) {
+						doAutoCommit(previousAutoCommit);
+					}
+				} catch (SQLException restoreError) {
+					writeLog(logWarning, "auto-commit restore failed: " + restoreError.getMessage(), true);
+				}
 			}
-		}
-		if (patAliasLastGlobalId > 0) {
-			patAliasGlobalIdCutoff = nextAliasGlobalIdCutoff(patAliasLastGlobalId); // round up to nearest 100
-			globalId = new AtomicInteger(patAliasGlobalIdCutoff); // set regular global id above last alias global id
+			for (List<Integer> group : aliasGroups) {
+				matchGroups.join(group);
+			}
+			patAliasGlobalIdCutoff = cutoff;
+			globalId = new AtomicInteger(patAliasGlobalIdCutoff);
 			tempMessage = "last pat alias Global Id: " + patAliasLastGlobalId + ", setting base Global Id to: "
 					+ patAliasGlobalIdCutoff;
 			writeLog(logInfo, tempMessage, true);
 		} else {
-			tempMessage = "no pat alias Global Ids assigned, base Global Id is at: " + globalId.get(); // get (but don't increment)
+			tempMessage = "no pat alias Global Ids assigned, base Global Id is at: " + globalId.get();
 			writeLog(logInfo, tempMessage, true);
 		}
 	}
@@ -1014,7 +1029,7 @@ public class GlobalMatchSqlite {
 					} else {
 						currMatch = false;
 						if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-							addToGlobalIdGroup(currGlobalIdGroup);
+							matchGroups.join(currGlobalIdGroup);
 							currGlobalIdGroup.clear(); // clear list for next match
 						}
 					}
@@ -1032,58 +1047,13 @@ public class GlobalMatchSqlite {
 					resultSet.close();
 				}
 				if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-					addToGlobalIdGroup(currGlobalIdGroup);
+					matchGroups.join(currGlobalIdGroup);
 					currGlobalIdGroup.clear(); // clear list for next match
 				}
 				tempMessage = "Match Rule 0 " + colName[k] + " records processed: " + recordsRead + "  matches found: "
 						+ patientMatches;
 				writeLog(logInfo, tempMessage, true);
 			}
-		}
-	}
-
-	private void addToGlobalIdGroup(ArrayList<Integer> globalIdGroup) {
-		Set<Integer> nextPatSet = new HashSet<Integer>(globalIdGroup); // convert to set to remove dups
-		boolean entryNotFound = true;
-		Integer linkId = 0;
-
-		for (Integer nextPat : nextPatSet) {
-			if (patGlobalIdMapLink.containsKey(nextPat)) { // see if previous link for this pat
-				linkId = patGlobalIdMapLink.get(nextPat); // if so get link to patGlobalIdMap
-				entryNotFound = false;
-				break; // exit loop since entry found
-			}
-		}
-		if (linkId > 0) { // if found one, consolidate all to that linkId
-			Set<Integer> otherLinkIds = new HashSet<Integer>(); // each other group one time, compared by value
-			for (Integer nextPat : nextPatSet) {
-				Integer tempLinkId = patGlobalIdMapLink.get(nextPat); // null if no previous link for this pat
-				if (tempLinkId != null && !tempLinkId.equals(linkId)) { // skip if same link, only want outliers
-					otherLinkIds.add(tempLinkId);
-				}
-			}
-			Set<Integer> addPatSet = new HashSet<Integer>();// empty set if need to move a global id group
-			for (Integer tempLinkId : otherLinkIds) {
-				addPatSet.addAll(patGlobalIdMap.remove(tempLinkId)); // move its pats, and remove the entry
-			}
-			Set<Integer> updatePatSet = patGlobalIdMap.get(linkId); // get existing pat set map entry
-			nextPatSet.addAll(addPatSet); // add pats to be moved, removes duplicates
-			updatePatSet.addAll(nextPatSet); // add all pats in incoming set, removes duplicates
-			patGlobalIdMap.put(linkId, updatePatSet); // save updated set back into same map location
-			savePatGlobalIdMapLink(linkId, nextPatSet); // save map link for all pats in incoming set
-		}
-
-		if (entryNotFound) { // if no previous entry found for any pat in set
-			linkId = nextPatSet.iterator().next(); // get 1st entry of set and store set under that linkId
-			patGlobalIdMap.put(linkId, nextPatSet); // put new entry of matched patients in map
-			savePatGlobalIdMapLink(linkId, nextPatSet); // save map link for all pats in set
-		}
-	}
-
-	// save link to patGlobalIdMap entry for all pats in set
-	private void savePatGlobalIdMapLink(Integer tempLinkId, Set<Integer> tempPatSet) {
-		for (Integer tempPatId : tempPatSet) { // for all patients in set
-			patGlobalIdMapLink.put(tempPatId, tempLinkId); // adds if new or updates if existed previously
 		}
 	}
 
@@ -1143,7 +1113,7 @@ public class GlobalMatchSqlite {
 					} else {
 						currMatch = false;
 						if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-							addToGlobalIdGroup(currGlobalIdGroup);
+							matchGroups.join(currGlobalIdGroup);
 							currGlobalIdGroup.clear(); // clear list for next match
 						}
 					}
@@ -1161,7 +1131,7 @@ public class GlobalMatchSqlite {
 					resultSet.close();
 				}
 				if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-					addToGlobalIdGroup(currGlobalIdGroup);
+					matchGroups.join(currGlobalIdGroup);
 					currGlobalIdGroup.clear(); // clear list for next match
 				}
 				tempMessage = "Match Rule 1 " + colName[k] + " records processed: " + recordsRead + "  matches found: "
@@ -1226,7 +1196,7 @@ public class GlobalMatchSqlite {
 					} else {
 						currMatch = false;
 						if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-							addToGlobalIdGroup(currGlobalIdGroup);
+							matchGroups.join(currGlobalIdGroup);
 							currGlobalIdGroup.clear(); // clear list for next match
 						}
 					}
@@ -1244,7 +1214,7 @@ public class GlobalMatchSqlite {
 					resultSet.close();
 				}
 				if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-					addToGlobalIdGroup(currGlobalIdGroup);
+					matchGroups.join(currGlobalIdGroup);
 					currGlobalIdGroup.clear(); // clear list for next match
 				}
 				tempMessage = "Match Rule 2 " + colName[k] + " records processed: " + recordsRead + "  matches found: "
@@ -1296,7 +1266,7 @@ public class GlobalMatchSqlite {
 				} else {
 					currMatch = false;
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1314,7 +1284,7 @@ public class GlobalMatchSqlite {
 				resultSet.close();
 			}
 			if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-				addToGlobalIdGroup(currGlobalIdGroup);
+				matchGroups.join(currGlobalIdGroup);
 				currGlobalIdGroup.clear(); // clear list for next match
 			}
 			tempMessage = "Match Rule 3 records processed: " + recordsRead + "  matches found: " + patientMatches;
@@ -1360,7 +1330,7 @@ public class GlobalMatchSqlite {
 						}
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1408,7 +1378,7 @@ public class GlobalMatchSqlite {
 						}
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1456,7 +1426,7 @@ public class GlobalMatchSqlite {
 						}
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1504,7 +1474,7 @@ public class GlobalMatchSqlite {
 						}
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1558,7 +1528,7 @@ public class GlobalMatchSqlite {
 				} else {
 					currMatch = false;
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1576,7 +1546,7 @@ public class GlobalMatchSqlite {
 				resultSet.close();
 			}
 			if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-				addToGlobalIdGroup(currGlobalIdGroup);
+				matchGroups.join(currGlobalIdGroup);
 				currGlobalIdGroup.clear(); // clear list for next match
 			}
 			tempMessage = "Match Rule 8 records processed: " + recordsRead + "  matches found: " + patientMatches;
@@ -1619,7 +1589,7 @@ public class GlobalMatchSqlite {
 						}
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1667,7 +1637,7 @@ public class GlobalMatchSqlite {
 						}
 					}
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1721,7 +1691,7 @@ public class GlobalMatchSqlite {
 				} else {
 					currMatch = false;
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1739,7 +1709,7 @@ public class GlobalMatchSqlite {
 				resultSet.close();
 			}
 			if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-				addToGlobalIdGroup(currGlobalIdGroup);
+				matchGroups.join(currGlobalIdGroup);
 				currGlobalIdGroup.clear(); // clear list for next match
 			}
 			tempMessage = "Match Rule 11 records processed: " + recordsRead + "  matches found: " + patientMatches;
@@ -1788,7 +1758,7 @@ public class GlobalMatchSqlite {
 				} else {
 					currMatch = false;
 					if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-						addToGlobalIdGroup(currGlobalIdGroup);
+						matchGroups.join(currGlobalIdGroup);
 						currGlobalIdGroup.clear(); // clear list for next match
 					}
 				}
@@ -1806,7 +1776,7 @@ public class GlobalMatchSqlite {
 				resultSet.close();
 			}
 			if (currGlobalIdGroup != null && !currGlobalIdGroup.isEmpty()) { // if have entry, then save
-				addToGlobalIdGroup(currGlobalIdGroup);
+				matchGroups.join(currGlobalIdGroup);
 				currGlobalIdGroup.clear(); // clear list for next match
 			}
 			tempMessage = "Match Rule 12 records processed: " + recordsRead + "  matches found: " + patientMatches;

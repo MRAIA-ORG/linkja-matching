@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 
 import java.io.InputStream;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -89,15 +87,11 @@ class JoinMatchGroupsTest {
 	}
 
 	/**
-	 * Checks that the group compare uses value equality. Normal load and match runs
-	 * store one Integer object for a group, so this test sets the private maps with
-	 * equal group numbers above 127 in two different Integer objects.
+	 * Checks that group comparison uses value equality when equal group numbers
+	 * above 127 arrive in two distinct Integer objects.
 	 */
 	@Test
-	void equalGroupNumbersInDifferentIntegerObjectsStayOneGroup(@TempDir Path root) throws Exception {
-		createProject(root);
-		GlobalMatchSqlite tool = new GlobalMatchSqlite(root.toString(), 0);
-
+	void equalGroupNumbersInDifferentIntegerObjectsStayOneGroup() {
 		Integer firstGroupId = Integer.valueOf(200);
 		Integer secondGroupId = Integer.valueOf(200);
 		assertNotSame(firstGroupId, secondGroupId, "group numbers above 127 must be different Integer objects");
@@ -108,17 +102,7 @@ class JoinMatchGroupsTest {
 		links.put(200, firstGroupId);
 		links.put(201, secondGroupId);
 
-		Field mapField = GlobalMatchSqlite.class.getDeclaredField("patGlobalIdMap");
-		mapField.setAccessible(true);
-		mapField.set(tool, groups);
-
-		Field linkField = GlobalMatchSqlite.class.getDeclaredField("patGlobalIdMapLink");
-		linkField.setAccessible(true);
-		linkField.set(tool, links);
-
-		Method addToGroup = GlobalMatchSqlite.class.getDeclaredMethod("addToGlobalIdGroup", ArrayList.class);
-		addToGroup.setAccessible(true);
-		addToGroup.invoke(tool, new ArrayList<>(List.of(200, 201, 202)));
+		new MatchGroups(groups, links).join(List.of(200, 201, 202));
 
 		assertAll(
 				() -> assertEquals(Map.of(200, Set.of(200, 201, 202)), groups, "the group stays intact with the new row"),
