@@ -4,6 +4,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 
 import javafx.application.Application;
@@ -219,15 +220,14 @@ public class GlobalMatchTasks extends Application {
 				prefixText = result.get().getKey();		// get text that was entered
 				suffixText = result.get().getValue();		//*** end of popup dialog
 				
+				final String stepProjectRoot = baseDirectory.getText();	// read project root on the JavaFX thread
+				projectRoot = stepProjectRoot;
+				final String stepPrefix = prefixText;
+				final String stepSuffix = suffixText;
 				// start of task1 in separate thread
-				final int currentStep = 1;
 				Task<Void> task1 = new Task<Void>() {
 					@Override protected Void call() throws Exception {
-						updateMessage("Begin processing input hash files");
-						projectRoot = baseDirectory.getText();			// get which project working on
-						gMatch = new GlobalMatchSqlite(projectRoot, 0);	// create instance of global match
-						gMatch.processInputFiles(currentStep, prefixText, suffixText); // go read input files
-						updateMessage(message.getText() + "\nFinished processing input hash files\nCheck log for additional details.");
+						gMatch = runLoadStep(stepProjectRoot, stepPrefix, stepSuffix, this::updateMessage);
 						return null;
 					}
 				};
@@ -278,17 +278,14 @@ public class GlobalMatchTasks extends Application {
 					exception.setText("Global Id seed 0: using the number from the seed file");
 				}
 
-				// start of task2 in separate thread
+				final String stepProjectRoot = baseDirectory.getText();	// read project root on the JavaFX thread
+				projectRoot = stepProjectRoot;
 				final List<Integer> ruleList = checkedRules.stream()
 						.collect(Collectors.toList());		// copy list so is independent list - Java 8
-				final int currentStep = 2;
+				// start of task2 in separate thread
 				Task<Void> task2 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
-						updateMessage("Running match rules\nReloading GlobalMatch Table\nChecking for derived (alias) patients");
-						projectRoot = baseDirectory.getText();			// get which project working on
-						gMatch = new GlobalMatchSqlite(projectRoot, globalIdSeed);	// create instance of global match
-						gMatch.runMatchRules(currentStep, ruleList);	// go do global patient match
-						updateMessage(message.getText() + "\nCompleted global patient match rules\nCheck log for additional details.");
+						gMatch = runMatchStep(stepProjectRoot, globalIdSeed, ruleList, this::updateMessage);
 						return null;
 					}
 				};
@@ -330,14 +327,12 @@ public class GlobalMatchTasks extends Application {
 					return;
 				}
 
+				final String stepProjectRoot = baseDirectory.getText();	// read project root on the JavaFX thread
+				projectRoot = stepProjectRoot;
 				// start of task3 in separate thread
 				Task<Void> task3 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
-						updateMessage("Generating Report 1 from GlobalMatch table for site " + targetSite);
-						projectRoot = baseDirectory.getText();			// get which project working on
-						gMatch = new GlobalMatchSqlite(projectRoot, 0);	// create instance of global match
-						gMatch.createReport1( targetSite );
-						updateMessage(message.getText() + "\nCompleted Report 1\nCheck log for additional details.");
+						gMatch = runReportStep(stepProjectRoot, targetSite, this::updateMessage);
 						//updateRunning("idle");
 						return null;
 					}
@@ -426,6 +421,53 @@ public class GlobalMatchTasks extends Application {
 		return checkedList;
 	}
 		
+	/**
+	 * Runs the load step and publishes its start and end messages from a local
+	 * string so the background thread never reads the window.
+	 */
+	static GlobalMatchSqlite runLoadStep(String stepProjectRoot, String stepPrefix, String stepSuffix,
+			Consumer<String> publishMessage) {
+		final int currentStep = 1;
+		String stepMessage = "Begin processing input hash files";
+		publishMessage.accept(stepMessage);
+		GlobalMatchSqlite matcher = new GlobalMatchSqlite(stepProjectRoot, 0);	// create instance of global match
+		matcher.processInputFiles(currentStep, stepPrefix, stepSuffix); // go read input files
+		stepMessage = stepMessage + "\nFinished processing input hash files\nCheck log for additional details.";
+		publishMessage.accept(stepMessage);
+		return matcher;
+	}
+
+	/**
+	 * Runs the match step and publishes its start and end messages from a local
+	 * string so the background thread never reads the window.
+	 */
+	static GlobalMatchSqlite runMatchStep(String stepProjectRoot, int globalIdSeed, List<Integer> ruleList,
+			Consumer<String> publishMessage) {
+		final int currentStep = 2;
+		String stepMessage = "Running match rules\nReloading GlobalMatch Table\nChecking for derived (alias) patients";
+		publishMessage.accept(stepMessage);
+		GlobalMatchSqlite matcher = new GlobalMatchSqlite(stepProjectRoot, globalIdSeed);	// create instance of global match
+		matcher.runMatchRules(currentStep, ruleList);	// go do global patient match
+		stepMessage = stepMessage + "\nCompleted global patient match rules\nCheck log for additional details.";
+		publishMessage.accept(stepMessage);
+		return matcher;
+	}
+
+	/**
+	 * Runs the report step and publishes its start and end messages from a local
+	 * string so the background thread never reads the window.
+	 */
+	static GlobalMatchSqlite runReportStep(String stepProjectRoot, String targetSite,
+			Consumer<String> publishMessage) {
+		String stepMessage = "Generating Report 1 from GlobalMatch table for site " + targetSite;
+		publishMessage.accept(stepMessage);
+		GlobalMatchSqlite matcher = new GlobalMatchSqlite(stepProjectRoot, 0);	// create instance of global match
+		matcher.createReport1(targetSite);
+		stepMessage = stepMessage + "\nCompleted Report 1\nCheck log for additional details.";
+		publishMessage.accept(stepMessage);
+		return matcher;
+	}
+
 	/**
 	 * Parses a Global Id seed answer after trimming spaces at both ends.
 	 * Accepts whole numbers from 0 to 2147483647 (0 means use the seed file).
