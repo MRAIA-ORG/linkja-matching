@@ -2,8 +2,9 @@ package org.linkja.matching;
 
 /**
  * Formats one comma-separated report line.
- * Keeps already-quoted site IDs and project IDs unchanged, quotes values that
- * contain a comma, and leaves every other value unchanged.
+ * Keeps already-quoted site IDs and project IDs unchanged.
+ * Quotes values that contain a comma or start with a double quote.
+ * Keeps every other value unchanged.
  */
 final class ReportLineFormat {
 
@@ -17,14 +18,18 @@ final class ReportLineFormat {
 
 	/**
 	 * Keeps a value unchanged when it is already inside valid CSV quotes.
-	 * Otherwise, when it contains a comma, puts it inside quotes and doubles each
-	 * quote in it. Keeps every other value unchanged.
+	 * Otherwise, quotes values that contain a comma or start with a double quote,
+	 * and doubles each double quote inside.
+	 * Keeps every other value unchanged.
 	 */
 	static String formatField(String value) {
 		if (value == null) {
 			return "null";
 		}
-		if (isAlreadyQuoted(value) || value.indexOf(',') < 0) {
+		if (isAlreadyQuoted(value)) {
+			return value;
+		}
+		if (value.indexOf(',') < 0 && !value.startsWith("\"")) {
 			return value;
 		}
 		return "\"" + value.replace("\"", "\"\"") + "\"";

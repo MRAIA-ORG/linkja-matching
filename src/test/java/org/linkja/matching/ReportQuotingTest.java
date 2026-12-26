@@ -23,8 +23,9 @@ import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
 /**
- * Checks that report lines quote site IDs and project IDs that contain commas,
- * keep already-quoted names as they are, and keep plain names unchanged.
+ * Checks report line quoting for site IDs and project IDs.
+ * Values with commas or an unquoted leading double quote get CSV quotes.
+ * Valid quoted names and plain names stay unchanged.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class ReportQuotingTest {
@@ -39,6 +40,8 @@ class ReportQuotingTest {
 	private static final String P3 = "C3".repeat(32);
 	private static final String P4 = "C4".repeat(32);
 	private static final String P5 = "C5".repeat(32);
+	private static final String P6 = "C6".repeat(32);
+	private static final String P7 = "C7".repeat(32);
 
 	@TempDir
 	Path root;
@@ -145,14 +148,53 @@ class ReportQuotingTest {
 	}
 
 	@Test
-	void namesWithoutCommasOrQuotesStayByteIdentical() throws Exception {
+	void pipeDelimitedLeadingQuoteNamesLoadMatchAndReportValidCsv() throws Exception {
+		Files.write(input.resolve("hashes_001.txt"), List.of(
+				PIPE_HEADER,
+				includedRow("|", "001", "\"Study", P1, 1),
+				includedRow("|", "001", "\"", P2, 21),
+				includedRow("|", "001", "\"\"Study", P3, 41),
+				includedRow("|", "001", "\"A\" Study", P4, 61),
+				excludedRow("|", "\"001", "\"A\" Study", P5, 81)));
+
+		Run load = run("--load");
+		Run match = run("--match", "0");
+		Run report = run("--report", "All");
+
+		Path reportFile = singleReport();
+		List<String> lines = Files.readAllLines(reportFile, StandardCharsets.UTF_8);
+		List<CSVRecord> records = parseCsv(reportFile);
+
+		assertAll(
+				() -> assertEquals(0, load.exitCode(), load.console()),
+				() -> assertEquals(0, match.exitCode(), match.console()),
+				() -> assertEquals(0, report.exitCode(), report.console()),
+				() -> assertEquals(List.of(
+						REPORT_HEADER,
+						"001,\"\"\"Study\"," + P1 + ",1",
+						"001,\"\"\"\"," + P2 + ",2",
+						"001,\"\"\"\"\"Study\"," + P3 + ",3",
+						"001,\"\"\"A\"\" Study\"," + P4 + ",4",
+						"\"\"\"001\",\"\"\"A\"\" Study\"," + P5 + ",5"), lines),
+				() -> assertEquals(6, records.size()),
+				() -> assertEquals(List.of("001", "\"Study", P1, "1"), records.get(1).toList()),
+				() -> assertEquals(List.of("001", "\"", P2, "2"), records.get(2).toList()),
+				() -> assertEquals(List.of("001", "\"\"Study", P3, "3"), records.get(3).toList()),
+				() -> assertEquals(List.of("001", "\"A\" Study", P4, "4"), records.get(4).toList()),
+				() -> assertEquals(List.of("\"001", "\"A\" Study", P5, "5"), records.get(5).toList()));
+	}
+
+	@Test
+	void namesWithoutCommasOrLeadingQuotesStayByteIdentical() throws Exception {
 		Files.write(input.resolve("hashes_001.txt"), List.of(
 				PIPE_HEADER,
 				includedRow("|", "001", "Test", P1, 1),
 				includedRow("|", "001", "#1 Study", P2, 21),
 				includedRow("|", "001", "!x", P3, 41),
 				includedRow("|", "001", " padded ", P4, 61),
-				excludedRow("|", "001", "Test", P5, 81)));
+				includedRow("|", "001", "a\"b", P5, 81),
+				includedRow("|", "001", "Study\"", P6, 101),
+				excludedRow("|", "001", "Test", P7, 121)));
 
 		Run load = run("--load");
 		Run match = run("--match", "0");
@@ -171,7 +213,9 @@ class ReportQuotingTest {
 						"001,#1 Study," + P2 + ",2",
 						"001,!x," + P3 + ",3",
 						"001, padded ," + P4 + ",4",
-						"001,Test," + P5 + ",5"), lines));
+						"001,a\"b," + P5 + ",5",
+						"001,Study\"," + P6 + ",6",
+						"001,Test," + P7 + ",7"), lines));
 	}
 
 	@Test
@@ -179,8 +223,12 @@ class ReportQuotingTest {
 		assertAll(
 				() -> assertEquals("null", ReportLineFormat.formatField(null)),
 				() -> assertEquals("", ReportLineFormat.formatField("")),
-				() -> assertEquals("\"", ReportLineFormat.formatField("\"")),
+				() -> assertEquals("\"\"\"\"", ReportLineFormat.formatField("\"")),
 				() -> assertEquals("\"\"", ReportLineFormat.formatField("\"\"")),
+				() -> assertEquals("\"\"\"Study\"", ReportLineFormat.formatField("\"Study")),
+				() -> assertEquals("\"\"\"\"\"Study\"", ReportLineFormat.formatField("\"\"Study")),
+				() -> assertEquals("\"\"\"A\"\" Study\"", ReportLineFormat.formatField("\"A\" Study")),
+				() -> assertEquals("\"\"\"A\"\"B\"\"\"", ReportLineFormat.formatField("\"A\"B\"")),
 				() -> assertEquals("\"#1 Study\"", ReportLineFormat.formatField("\"#1 Study\"")),
 				() -> assertEquals("\"#1 \"\"A\"\" Study\"", ReportLineFormat.formatField("\"#1 \"\"A\"\" Study\"")),
 				() -> assertEquals("\"Pro, ject\"", ReportLineFormat.formatField("\"Pro, ject\"")),
@@ -189,7 +237,12 @@ class ReportQuotingTest {
 				() -> assertEquals("\"\"\"x, 5\"\"\"\"\"", ReportLineFormat.formatField("\"x, 5\"\"")),
 				() -> assertEquals("\"\"\"Pro, ject\"", ReportLineFormat.formatField("\"Pro, ject")),
 				() -> assertEquals("\"Pro, ject\"\"\"", ReportLineFormat.formatField("Pro, ject\"")),
-				() -> assertEquals("a\"b", ReportLineFormat.formatField("a\"b")));
+				() -> assertEquals("Test", ReportLineFormat.formatField("Test")),
+				() -> assertEquals("#1 Study", ReportLineFormat.formatField("#1 Study")),
+				() -> assertEquals("!x", ReportLineFormat.formatField("!x")),
+				() -> assertEquals(" padded ", ReportLineFormat.formatField(" padded ")),
+				() -> assertEquals("a\"b", ReportLineFormat.formatField("a\"b")),
+				() -> assertEquals("Study\"", ReportLineFormat.formatField("Study\"")));
 	}
 
 	private void writeConfig(String suffix) throws Exception {
