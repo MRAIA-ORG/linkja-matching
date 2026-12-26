@@ -100,7 +100,18 @@ public class DecryptFiles {
         throw new LinkjaException(String.format("the header lists %d hash columns, above the limit of %d",
           numHashColumns, MAX_HASH_COLUMNS));
       }
+      expectedBlockCount(metadata);
       return metadata;
+  }
+
+  static long expectedBlockCount(EncryptedHashFileMetadata metadata) throws LinkjaException {
+      try {
+        return Math.multiplyExact((long) metadata.getNumHashColumns(), metadata.getNumHashRows());
+      }
+      catch (ArithmeticException exc) {
+        throw new LinkjaException(String.format("the header block count overflows (%d columns x %d rows)",
+          metadata.getNumHashColumns(), metadata.getNumHashRows()));
+      }
   }
 
   private static boolean isRsaDecryptNull(NullPointerException exc) {
@@ -131,7 +142,7 @@ public class DecryptFiles {
 
       // Note that inputStream will have progressed as we read out the metadata.  At this point we can just read fixed-size
       // blocks from the input stream and begin the decryption process.
-      long expectedBlocks = metadata.getNumHashColumns() * metadata.getNumHashRows();
+      long expectedBlocks = expectedBlockCount(metadata);
       long readBlocks = 0;
       long rowCounter = 1;
       int tokenCounter = 1;
