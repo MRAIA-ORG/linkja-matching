@@ -45,7 +45,7 @@ class DecryptFilesTest {
   private static final String VALID_BLOCK = "0123456789abcdef".repeat(4);
   private static final byte[] EMPTY_BLOCK = new byte[BLOCK_SIZE];
   // One key pair for all tests, because a new RSA key pair is slow.
-  private static final KeyPair KEY_PAIR = newKeyPair();
+  static final KeyPair KEY_PAIR = newKeyPair();
 
   @TempDir
   Path project;
@@ -158,14 +158,21 @@ class DecryptFilesTest {
   void differentSignaturesStopBeforeWritingAnyCsv() throws Exception {
     writeHashFile("site-a", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-a");
     writeHashFile("site-b", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-b");
+    writeHashFile("site-c", blocks(VALID_BLOCK, VALID_BLOCK, VALID_BLOCK, VALID_BLOCK), "sig-a");
 
     RunResult result = runDecrypt(project);
 
     assertNotEquals(0, result.exitCode, result.output);
     assertNoStackTrace(result.output);
-    assertEquals(List.of(PREFIX + "site-a.enc", PREFIX + "site-b.enc"), inputFileNames());
-    assertTrue(result.output.contains(PREFIX + "site-a.enc"), result.output);
-    assertTrue(result.output.contains(PREFIX + "site-b.enc"), result.output);
+    assertEquals(
+      List.of(PREFIX + "site-a.enc", PREFIX + "site-b.enc", PREFIX + "site-c.enc"),
+      inputFileNames());
+    assertEquals(
+      List.of(
+        "Group 1: " + PREFIX + "site-a.enc, " + PREFIX + "site-c.enc",
+        "Group 2: " + PREFIX + "site-b.enc"),
+      groupLines(result.output),
+      result.output);
     assertTrue(result.output.contains("different library secrets"), result.output);
     assertTrue(result.output.contains("linkja-hashing --version"), result.output);
     assertFalse(result.output.contains("sig-a"), result.output);
@@ -207,8 +214,12 @@ class DecryptFilesTest {
       List.of(PREFIX + "a-unreadable.enc", PREFIX + "b-site.enc", PREFIX + "c-site.enc"),
       inputFileNames());
     assertTrue(result.output.contains(PREFIX + "a-unreadable.enc"), result.output);
-    assertTrue(result.output.contains(PREFIX + "b-site.enc"), result.output);
-    assertTrue(result.output.contains(PREFIX + "c-site.enc"), result.output);
+    assertEquals(
+      List.of(
+        "Group 1: " + PREFIX + "b-site.enc",
+        "Group 2: " + PREFIX + "c-site.enc"),
+      groupLines(result.output),
+      result.output);
     assertFalse(result.output.contains("sig-a"), result.output);
     assertFalse(result.output.contains("sig-b"), result.output);
   }
@@ -255,6 +266,10 @@ class DecryptFilesTest {
 
   private static void assertNoStackTrace(String output) {
     assertFalse(output.contains("\tat "), output);
+  }
+
+  private static List<String> groupLines(String output) {
+    return output.lines().filter(line -> line.startsWith("Group ")).collect(Collectors.toList());
   }
 
   /** Joins blocks. A String is a block of hex text, a byte[] is a block as it is. */

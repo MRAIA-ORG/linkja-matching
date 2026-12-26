@@ -1,6 +1,5 @@
 package org.linkja.matching.Decrypt;
 
-import org.linkja.core.EncryptedHashFileMetadata;
 import org.linkja.core.LinkjaException;
 
 import java.io.*;
@@ -11,7 +10,6 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 public class DecryptFilesRunner {
   private static final String PROGRAM_NAME = "Linkja Matching - Decrypt Utility";
@@ -114,6 +112,12 @@ public class DecryptFilesRunner {
       for (List<String> group : signatureGroups.values()) {
         System.out.println(String.format("Group %d: %s", groupNumber++, String.join(", ", group)));
       }
+      for (File file : readableFiles) {
+        String olderCsv = olderCsvLine(file, encryptedFileSuffix);
+        if (olderCsv != null) {
+          System.out.println(olderCsv);
+        }
+      }
       System.exit(1);
     }
 
@@ -136,22 +140,26 @@ public class DecryptFilesRunner {
 
   private static String readSignature(File file, File privateKeyFile) throws LinkjaException, IOException {
     try (BufferedInputStream inputStream = new BufferedInputStream(new FileInputStream(file))) {
-      EncryptedHashFileMetadata metadata = EncryptedHashFileMetadata.read(inputStream, privateKeyFile);
-      if (metadata == null) {
-        throw new LinkjaException("we failed to read the file metadata - it may be invalid");
-      }
-      return Objects.toString(metadata.getCryptoSignature(), "");
+      return DecryptFiles.readMetadata(inputStream, privateKeyFile).getCryptoSignature();
     }
   }
 
   private static String formatFailure(File file, String encryptedFileSuffix, String message) {
     String prefix = file.getAbsolutePath() + ": ";
     String failure = (message != null && message.startsWith(prefix)) ? message : prefix + message;
-    File csvFile = DecryptFiles.csvPath(file, encryptedFileSuffix).toFile();
-    if (csvFile.exists()) {
-      failure += String.format("%n  An older CSV file is there, and this run did not change it: %s", csvFile.getAbsolutePath());
+    String olderCsv = olderCsvLine(file, encryptedFileSuffix);
+    if (olderCsv != null) {
+      failure += String.format("%n  %s", olderCsv);
     }
     return failure;
+  }
+
+  private static String olderCsvLine(File file, String encryptedFileSuffix) {
+    File csvFile = DecryptFiles.csvPath(file, encryptedFileSuffix).toFile();
+    if (!csvFile.exists()) {
+      return null;
+    }
+    return String.format("An older CSV file is there, and this run did not change it: %s", csvFile.getAbsolutePath());
   }
 
   private static void printFailures(List<String> failures, int totalFiles) {

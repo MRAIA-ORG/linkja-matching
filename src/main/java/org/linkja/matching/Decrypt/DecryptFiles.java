@@ -46,13 +46,33 @@ public class DecryptFiles {
       return Paths.get(encryptedFile.getAbsolutePath().replace(encryptedFileSuffix, ".csv"));
   }
 
-  private static void writeRows(BufferedInputStream inputStream, File privateKeyFile, CSVPrinter csvPrinter) throws LinkjaException, IOException {
-      // First pull out the header information.  The metadata class handles a lot of the validation checks, but we will
-      // still assert any of the assumptions we have here for documentation purposes.
-      EncryptedHashFileMetadata metadata = EncryptedHashFileMetadata.read(inputStream, privateKeyFile);
-      if (metadata == null) {
-        throw new LinkjaException("we failed to read the file metadata - it may be invalid");
+  /**
+   * Reads the header of an encrypted hash file. With linkja-core 1.1.0, a failed RSA decrypt returns null and
+   * causes a NullPointerException inside EncryptedHashFileMetadata.readAndDecryptFromStream.
+   */
+  static EncryptedHashFileMetadata readMetadata(BufferedInputStream inputStream, File privateKeyFile)
+      throws LinkjaException, IOException {
+      try {
+        return EncryptedHashFileMetadata.read(inputStream, privateKeyFile);
       }
+      catch (NullPointerException exc) {
+        if (isRsaDecryptNull(exc)) {
+          throw new LinkjaException("the private key does not fit the file, or the file header is damaged");
+        }
+        throw exc;
+      }
+  }
+
+  private static boolean isRsaDecryptNull(NullPointerException exc) {
+      StackTraceElement[] trace = exc.getStackTrace();
+      return trace.length > 0
+        && EncryptedHashFileMetadata.class.getName().equals(trace[0].getClassName())
+        && "readAndDecryptFromStream".equals(trace[0].getMethodName());
+  }
+
+  private static void writeRows(BufferedInputStream inputStream, File privateKeyFile, CSVPrinter csvPrinter) throws LinkjaException, IOException {
+      // Read and validate the file header before streaming the fixed-size hash blocks.
+      EncryptedHashFileMetadata metadata = readMetadata(inputStream, privateKeyFile);
 
       checkName("site ID", metadata.getSiteId().trim());
       checkName("project ID", metadata.getProjectId().trim());

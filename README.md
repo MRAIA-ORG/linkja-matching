@@ -48,7 +48,7 @@ make linkjacrypto
 
 On Linux, leave out `-DOPENSSL_ROOT_DIR`. The library is then in the `target` folder of linkja-crypto.
 
-All sites of a project must use libraries built with the same secret. Builds for different platforms can share one secret when they use the same `linkja_secret.h`, because a new compile without that file makes a new secret. Before it writes any CSV file, `--decrypt` compares the library signature in the header of each hash file in `data/input`, and stops when the files have different signatures. This check sees only the files of one `--decrypt` run.
+All sites of a project must use hashing libraries built with the same secret. Builds for different platforms can share one secret when they use the same `linkja_secret.h`. A new compile without that file makes a new secret. Before it writes any CSV file, `--decrypt` compares the library signature in each hash file header in `data/input`. It stops when the files have different signatures. This check sees only the files of one `--decrypt` run.
 
 Note that where files are used for input, they can be specified as a relative or absolute path.
 
