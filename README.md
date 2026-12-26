@@ -32,7 +32,8 @@ You can run the executable JAR file (the one including `with-dependencies` in th
 For decryption, linkja-matching uses a special C library (.dll/.dylib/.so, depending on your operating system).  You will need to tell Java where to find this library when you try to run the program.  Otherwise, you will get an error:
 
 ```
-Exception in thread "main" java.lang.UnsatisfiedLinkError: no linkjacrypto in java.library.path:
+Unable to load the native linkjacrypto library: no linkjacrypto in java.library.path: ...
+Run Java with -Djava.library.path=<folder> pointing to the folder that holds the linkjacrypto library.
 ```
 
 The library may be placed in any directory found by the Java library path.  If you would like to specify the library, you can include the `-Djava.library.path=` option when running the program.
@@ -49,6 +50,14 @@ make linkjacrypto
 On Linux, leave out `-DOPENSSL_ROOT_DIR`. The library is then in the `target` folder of linkja-crypto.
 
 All sites of a project must use hashing libraries built with the same secret. Builds for different platforms can share one secret when they use the same `linkja_secret.h`. A new compile without that file makes a new secret. Before it writes any CSV file, `--decrypt` compares the library signature in each hash file header in `data/input`. It stops when the files have different signatures. This check sees only the files of one `--decrypt` run.
+
+`--decrypt` checks each hash file before it writes a CSV file. If a hash file is damaged (e.g. a bad header, wrong private key, bad block, or wrong block count), `--decrypt` writes no CSV file for it. It continues with the other files, lists every failed file at the end, and exits with a non-zero status.
+
+While it decrypts one file, `--decrypt` writes rows to a temporary `.csv.part` file and moves it to `.csv` only after the whole file passes. A failed file deletes its `.csv.part` file. A run that stops abruptly (e.g. a killed process or power loss) can leave a `.csv.part` file in `data/input` until the next run of the same file. The load step reads only `.csv` files, so it ignores `.csv.part` files.
+
+When decryption fails for a file or stops for different library signatures, any older `.csv` file already in `data/input` stays unchanged, and the failure output names it. A later load step still reads that older `.csv` file, so move it out of `data/input` before loading.
+
+`--decrypt` replaces `--suffix` only at the end of the file name. A hash file whose own name holds `.enc` twice now writes a different CSV file name than older runs, so move any older CSV away before loading.
 
 Note that where files are used for input, they can be specified as a relative or absolute path.
 
