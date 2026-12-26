@@ -8,19 +8,21 @@ The unit tests call the native [linkja-crypto](https://github.com/MRAIA-ORG/link
 
 `mvn clean package -Dnative.lib.dir=../linkja-crypto/target`
 
-This compiles the code, runs all unit tests, and puts an executable JAR with all dependency JARs in the `target` folder, e.g. `target/Matching-1.3.0-jar-with-dependencies.jar`. If you do not give `native.lib.dir`, the tests look for the library in the `lib` folder. The tests fail when they cannot load the library.
+This compiles the code and runs all unit tests. It puts an executable JAR with all dependency JARs in the `target` folder, e.g. `target/Matching-1.3.0-mac-aarch64-jar-with-dependencies.jar`. The platform name in the file name matches `javafx.classifier`. If you do not give `native.lib.dir`, the tests look for the library in the `lib` folder. The tests fail when they cannot load the library.
 
-The GUI uses JavaFX, and JavaFX has one set of JARs per platform. The JAR you build holds the JavaFX files of one platform only, so `--gui` runs only on that platform. Command-line matching and `--decrypt` run from any of the JARs. By default the JAR gets the JavaFX files of the machine you build on. Linux and Windows on arm64 have no default. On Linux arm64, name `linux-aarch64`. JavaFX has no Windows arm64 build, so `--gui` does not run there. To build for another platform, name it with `javafx.classifier`, e.g. for an Apple Silicon Mac:
+The GUI uses JavaFX, and JavaFX has one set of JARs per platform. The JAR you build holds the JavaFX files of one platform only, so `--gui` runs only on that platform. Command-line matching and `--decrypt` run from any of the JARs. By default the JAR gets the JavaFX files of the machine you build on. To pick a platform, pass `-Djavafx.classifier` with a platform value, e.g. for an Apple Silicon Mac:
 
 `mvn clean package -Djavafx.classifier=mac-aarch64`
 
-The values are `win` (Windows x64), `linux` (Linux x64), `mac` (macOS x86_64) and `mac-aarch64` (macOS arm64).
+The values are `win` (Windows x64), `linux` (Linux x64), `linux-aarch64` (Linux arm64), `mac` (macOS x86_64), and `mac-aarch64` (macOS arm64).
+
+Linux and Windows on arm64 have no default. On Linux arm64, pass `-Djavafx.classifier=linux-aarch64`. JavaFX has no Windows arm64 build, so `--gui` does not run there. On Windows arm64, pass `-Djavafx.classifier=win` to make a command-line JAR.
 
 CI runs the build on each pull request. See `.github/workflows/ci.yml`.
 
 ## Program Use
-You can run the executable JAR file using the standard Java command:
-`java -jar Matching-1.3.0-jar-with-dependencies.jar`
+You can run the executable JAR file for your platform using the standard Java command, e.g. on Windows:
+`java -jar Matching-1.3.0-win-jar-with-dependencies.jar`
 
 The program has two modes: command line, and a GUI.  By default it will run as a command line application.  If you would like to use the GUI, specify `--gui` from the command line.
 
@@ -92,7 +94,7 @@ C:\Projects\Project1\
 The following command would be used to decrypt the two files. It writes one CSV file beside each `.enc` file:
 
 ```
-java -Djava.library.path=. -jar Matching-1.3.0-jar-with-dependencies.jar --decrypt
+java -Djava.library.path=. -jar Matching-1.3.0-win-jar-with-dependencies.jar --decrypt
   --directory C:\Projects\Project1 --prefix hashes --suffix .enc
   --decryptionKey private.key
 

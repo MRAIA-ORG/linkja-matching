@@ -183,6 +183,7 @@
                 <artifactId>maven-assembly-plugin</artifactId>
                 <version>3.8.0</version>
                 <configuration>
+                    <finalName>${project.build.finalName}-${javafx.classifier}</finalName>
                     <archive>
                         <manifest>
                             <mainClass>${main.runnable.class}</mainClass>
