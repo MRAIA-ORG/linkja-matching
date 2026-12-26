@@ -669,8 +669,6 @@ public class GlobalMatchSqlite {
 				default:
 				}
 				writeLog(logInfo, "finished Match Rule " + currentRule, true);
-				//System.out.println("matching pats:");
-				//patGlobalIdMap.forEach((k, v) -> System.out.println((k + ":" + v)));	// print out - Java 8
 			}
 
 			part = "the ID step for matched patients";
@@ -933,16 +931,17 @@ public class GlobalMatchSqlite {
 				}
 				cutoff = nextAliasGlobalIdCutoff(patAliasLastGlobalId);
 				db.commit();
-			} catch (SQLException | RuntimeException e) {
+			} catch (SQLException | RuntimeException | Error e) {
 				try {
 					db.rollback();
-				} catch (SQLException rollbackError) {
+				} catch (SQLException | RuntimeException | Error rollbackError) {
 					e.addSuppressed(rollbackError);
+					closeDatabase();
 				}
 				throw e;
 			} finally {
 				try {
-					if (!db.isClosed()) {
+					if (db != null) {
 						doAutoCommit(previousAutoCommit);
 					}
 				} catch (SQLException restoreError) {
