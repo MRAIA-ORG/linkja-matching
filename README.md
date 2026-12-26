@@ -55,9 +55,9 @@ All sites of a project must use hashing libraries built with the same secret. Bu
 
 `--decrypt` checks each hash file before it writes a CSV file. If a hash file is damaged (e.g. a bad header, wrong private key, bad block, or wrong block count), `--decrypt` writes no CSV file for it. It continues with the other files, lists every failed file at the end, and exits with a non-zero status. A run that stops because the native library is missing names no files.
 
-While it decrypts one file, `--decrypt` writes rows to a temporary `.csv.part` file and moves it to `.csv` only after the whole file passes. When decryption fails after it starts on a file, `--decrypt` deletes that `.csv.part` file if the folder is writable. In a folder that the run cannot write to, the `.csv.part` file can stay and hold decrypted rows. The load step reads only `.csv` files, so it ignores `.csv.part` files.
+While it decrypts one file, `--decrypt` writes rows to a temporary `.csv.part` file and moves it to `.csv` only after the whole file passes. When decryption fails after it starts on a file, `--decrypt` deletes that `.csv.part` file if the folder is writable. In a folder that the run cannot write to, the `.csv.part` file can stay and hold decrypted rows. When the file is damaged, the failure list does not name that `.csv.part` file. The load step reads only `.csv` files, so it ignores `.csv.part` files.
 
-A run that stops abruptly (e.g. a killed process or power loss) can leave a `.csv.part` file in `data/input`. A leftover `.csv.part` file is removed only when a later run starts to decrypt that file, whether that run passes or fails. It stays after a damaged header, a signature stop, or a missing native library.
+A run that stops abruptly (e.g. a killed process or power loss) can leave a `.csv.part` file in `data/input`. A leftover `.csv.part` file is removed only when a later run starts to decrypt that file, whether that run passes or fails. It stays after a header that cannot be read or that has too many columns, a signature stop, or a missing native library.
 
 When decryption fails for a file or stops for different library signatures, any older `.csv` file already in `data/input` stays unchanged, and the failure output names it. A later load step still reads that older `.csv` file, so move it out of `data/input` before loading.
 

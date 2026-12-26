@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -31,8 +32,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /**
- * Tests the header hash column upper limit and read-only folder cleanup when a
- * partial CSV file already exists.
+ * Tests the header hash column upper limit, its placement in header reading,
+ * and read-only folder cleanup when a partial CSV file already exists.
  */
 class DecryptHeaderLimitAndCleanupTest {
   private static final String PREFIX = "invented-";
@@ -147,6 +148,51 @@ class DecryptHeaderLimitAndCleanupTest {
     }
   }
 
+  @Test
+  void runnerRejectsOverLimitHeaderBeforeTouchingLeftoverPart() throws Exception {
+    writeHashFile(input, PREFIX + "over-limit-part" + SUFFIX, DecryptFiles.MAX_HASH_COLUMNS + 1, 0, new byte[0]);
+    Path partial = input.resolve(PREFIX + "over-limit-part.csv.part");
+    Files.writeString(partial, "leftover\n");
+
+    RunResult result = runDecrypt(project);
+
+    assertAll(
+      () -> assertNotEquals(0, result.exitCode, result.output),
+      () -> assertFalse(result.output.contains("\tat "), result.output),
+      () -> assertTrue(result.output.contains(PREFIX + "over-limit-part.enc"), result.output),
+      () -> assertTrue(result.output.contains(Integer.toString(DecryptFiles.MAX_HASH_COLUMNS + 1)), result.output),
+      () -> assertTrue(result.output.contains(Integer.toString(DecryptFiles.MAX_HASH_COLUMNS)), result.output),
+      () -> assertFalse(Files.exists(input.resolve(PREFIX + "over-limit-part.csv"))));
+    assertTrue(Files.isRegularFile(partial), result.output);
+    assertEquals("leftover\n", Files.readString(partial));
+  }
+
+  @Test
+  void missingNativeLibraryInReadOnlyFolderWithExistingPartPreservesLinkErrorAndSuppressedCleanupError() throws Exception {
+    File file = writeHashFile(input, PREFIX + "error-cleanup" + SUFFIX, 2, 2, blocks(4));
+    Path partial = input.resolve(PREFIX + "error-cleanup.csv.part");
+    Files.writeString(partial, "leftover\n");
+    Path emptyLibraryDir = Files.createDirectory(project.resolve("no-native-lib"));
+    input.toFile().setWritable(false);
+    try {
+      assumeFalse(Files.isWritable(input), "this user can write every folder");
+
+      RunResult result = runDirectDecrypt(file.toPath(), privateKey.toPath(), emptyLibraryDir);
+      List<String> lines = result.output.lines().toList();
+
+      assertAll(
+        () -> assertEquals(0, result.exitCode, result.output),
+        () -> assertTrue(lines.contains("THROWN=" + UnsatisfiedLinkError.class.getName()), result.output),
+        () -> assertTrue(lines.contains("SUPPRESSED_COUNT=1"), result.output),
+        () -> assertTrue(lines.contains("SUPPRESSED=" + AccessDeniedException.class.getName()), result.output),
+        () -> assertTrue(Files.isRegularFile(partial), result.output),
+        () -> assertFalse(Files.exists(input.resolve(PREFIX + "error-cleanup.csv"))));
+    }
+    finally {
+      input.toFile().setWritable(true);
+    }
+  }
+
   private static byte[] blocks(int count) throws IOException {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     byte[] block = VALID_BLOCK.getBytes(StandardCharsets.US_ASCII);
@@ -181,20 +227,53 @@ class DecryptHeaderLimitAndCleanupTest {
   }
 
   private static RunResult runDecrypt(Path directory) throws Exception {
-    Process process = new ProcessBuilder(
+    return runJava(
+      System.getProperty("java.library.path"),
+      DecryptFilesRunner.class.getName(),
+      "--directory", directory.toString(), "--prefix", PREFIX, "--suffix", SUFFIX, "--decryptionKey", PRIVATE_KEY_NAME);
+  }
+
+  private static RunResult runDirectDecrypt(Path encryptedFile, Path keyFile, Path nativeLibDir) throws Exception {
+    return runJava(
+      nativeLibDir.toAbsolutePath().toString(),
+      DecryptHeaderLimitAndCleanupTest.class.getName(),
+      encryptedFile.toString(), keyFile.toString(), SUFFIX);
+  }
+
+  private static RunResult runJava(String libraryPath, String mainClass, String... args) throws Exception {
+    List<String> command = new ArrayList<>(List.of(
       Path.of(System.getProperty("java.home"), "bin", "java").toString(),
       "--enable-native-access=ALL-UNNAMED",
-      "-Djava.library.path=" + System.getProperty("java.library.path"),
+      "-Djava.library.path=" + libraryPath,
       "-cp", System.getProperty("java.class.path"),
-      DecryptFilesRunner.class.getName(),
-      "--directory", directory.toString(), "--prefix", PREFIX, "--suffix", SUFFIX, "--decryptionKey", PRIVATE_KEY_NAME)
-      .redirectErrorStream(true).start();
+      mainClass));
+    command.addAll(List.of(args));
+    Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
     if (!process.waitFor(2, TimeUnit.MINUTES)) {
       process.destroyForcibly();
       throw new IllegalStateException("decrypt did not end");
     }
     String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     return new RunResult(process.exitValue(), output);
+  }
+
+  /**
+   * Child process entry point for calling DecryptFiles.decrypt without the
+   * native library loaded in the parent test JVM.
+   */
+  public static void main(String[] args) {
+    try {
+      DecryptFiles.decrypt(new File(args[0]), new File(args[1]), args[2]);
+      System.out.println("RESULT=OK");
+    }
+    catch (Throwable thrown) {
+      System.out.println("THROWN=" + thrown.getClass().getName());
+      Throwable[] suppressed = thrown.getSuppressed();
+      System.out.println("SUPPRESSED_COUNT=" + suppressed.length);
+      for (Throwable item : suppressed) {
+        System.out.println("SUPPRESSED=" + item.getClass().getName());
+      }
+    }
   }
 
   private record RunResult(int exitCode, String output) {}
