@@ -41,7 +41,8 @@ final class SeedCheck {
 			}
 			int seed = Integer.valueOf(line.substring(0, pipeIndex).trim());
 			if (seed < 0) {
-				throw new IllegalArgumentException("seed must be 0 or greater: " + seed);
+				String error = negativeSeedMessage(path, seed);
+				return new State(null, error, error, null, false);
 			}
 			return new State(new AtomicInteger(seed), null, null, null, false);
 		} catch (IOException | RuntimeException e) {
@@ -51,6 +52,16 @@ final class SeedCheck {
 					: error;
 			return new State(null, error, reportError, e, false);
 		}
+	}
+
+	private static String negativeSeedMessage(String path, int seed) {
+		return "seed file step failed for file " + path + ": seed is negative (" + seed + ")."
+				+ " Run the match step with a seed above 0 (--seed, or the seed box in the window)."
+				+ " Use a seed no lower than the highest Global ID already used."
+				+ " Check the highest Global ID in any earlier report and the highest number on a \"Global Id ending seed\" line in the match logs."
+				+ " Always replace all earlier reports, because the match step gives new Global IDs."
+				+ " New Global IDs can repeat earlier ones when no such seed is left below "
+				+ Integer.MAX_VALUE + ".";
 	}
 
 	private static String missingSeedReportMessage(String path) {
