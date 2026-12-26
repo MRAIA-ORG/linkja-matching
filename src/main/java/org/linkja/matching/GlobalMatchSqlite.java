@@ -2191,11 +2191,8 @@ public class GlobalMatchSqlite {
 			stmt0.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet rs0 = stmt0.executeQuery();
 			while (rs0.next()) {
-				Integer nextGlobalId = nextGlobalId(); // assign next global id
-				String currSite = rs0.getString("siteId"); // format same as below
-				String currProj = rs0.getString("projectId");
-				String currPid = rs0.getString("pidhash");
-				exclusionPats.add(currSite + "," + currProj + "," + currPid + "," + Integer.toString(nextGlobalId));
+				exclusionPats.add(ReportLineFormat.formatRow(rs0.getString("siteId"),
+						rs0.getString("projectId"), rs0.getString("pidhash"), nextGlobalId()));
 			}
 			if (rs0 != null) {
 				rs0.close();
@@ -2222,8 +2219,8 @@ public class GlobalMatchSqlite {
 				ResultSet rs1 = stmt1.executeQuery();
 				out.println("siteId,projectId,pathash,globalId");
 				while (rs1.next()) {
-					out.println(rs1.getString("siteId") + "," + rs1.getString("projectId") + ","
-							+ rs1.getString("pidhash") + "," + rs1.getInt("globalId"));
+					out.println(ReportLineFormat.formatRow(rs1.getString("siteId"), rs1.getString("projectId"),
+							rs1.getString("pidhash"), rs1.getInt("globalId")));
 				}
 				if (rs1 != null) {
 					rs1.close();
