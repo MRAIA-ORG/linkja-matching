@@ -15,6 +15,8 @@ import java.nio.file.StandardCopyOption;
 
 public class DecryptFiles {
   private static final int HASH_BLOCK_SIZE = 64;  // 32 bytes per SHA-256, x2 as byte representation
+  // Format v1 uses 11 hash columns. This limit leaves headroom for planned new fields and hash rules while stopping damaged headers.
+  static final int MAX_HASH_COLUMNS = 1024;
   // The load step reads each .csv file in the folder. So the rows go to a file with a different ending first.
   private static final String PARTIAL_FILE_SUFFIX = ".part";
 
@@ -26,6 +28,7 @@ public class DecryptFiles {
       String printableFilePath = encryptedFile.getAbsolutePath();
       Path csvPath = csvPath(encryptedFile, encryptedFileSuffix);
       Path partialPath = Paths.get(csvPath + PARTIAL_FILE_SUFFIX);
+      Throwable primaryFailure = null;
       try {
         try (BufferedInputStream inputStream = new BufferedInputStream(new FileInputStream(encryptedFile));
              CSVPrinter csvPrinter = new CSVPrinter(Files.newBufferedWriter(partialPath), CSVFormat.DEFAULT)) {
@@ -34,17 +37,35 @@ public class DecryptFiles {
         Files.move(partialPath, csvPath, StandardCopyOption.REPLACE_EXISTING);
       }
       catch (LinkjaException exc) {
-        throw new LinkjaException(String.format("%s: %s", printableFilePath, exc.getMessage()));
+        LinkjaException wrapped = new LinkjaException(String.format("%s: %s", printableFilePath, exc.getMessage()));
+        primaryFailure = wrapped;
+        throw wrapped;
       }
       catch (IOException | RuntimeException exc) {
         String reason = exc.getMessage();
         String detail = (reason == null || reason.isEmpty())
           ? exc.getClass().getSimpleName()
           : exc.getClass().getSimpleName() + ": " + reason;
-        throw new LinkjaException(String.format("%s: %s", printableFilePath, detail));
+        LinkjaException wrapped = new LinkjaException(String.format("%s: %s", printableFilePath, detail));
+        primaryFailure = wrapped;
+        throw wrapped;
+      }
+      catch (Error err) {
+        primaryFailure = err;
+        throw err;
       }
       finally {
-        Files.deleteIfExists(partialPath);
+        try {
+          Files.deleteIfExists(partialPath);
+        }
+        catch (IOException cleanupError) {
+          if (primaryFailure != null) {
+            primaryFailure.addSuppressed(cleanupError);
+          }
+          else {
+            throw cleanupError;
+          }
+        }
       }
   }
 
@@ -64,8 +85,9 @@ public class DecryptFiles {
    */
   static EncryptedHashFileMetadata readMetadata(BufferedInputStream inputStream, File privateKeyFile)
       throws LinkjaException, IOException {
+      EncryptedHashFileMetadata metadata;
       try {
-        return EncryptedHashFileMetadata.read(inputStream, privateKeyFile);
+        metadata = EncryptedHashFileMetadata.read(inputStream, privateKeyFile);
       }
       catch (NullPointerException exc) {
         if (isRsaDecryptNull(exc)) {
@@ -73,6 +95,12 @@ public class DecryptFiles {
         }
         throw exc;
       }
+      int numHashColumns = metadata.getNumHashColumns();
+      if (numHashColumns > MAX_HASH_COLUMNS) {
+        throw new LinkjaException(String.format("the header lists %d hash columns, above the limit of %d",
+          numHashColumns, MAX_HASH_COLUMNS));
+      }
+      return metadata;
   }
 
   private static boolean isRsaDecryptNull(NullPointerException exc) {

@@ -110,6 +110,7 @@ class DecryptFilesFollowUpTest {
       () -> assertFalse(result.output.contains("\tat "), result.output),
       () -> assertFalse(result.output.contains("Exception in thread"), result.output),
       () -> assertFalse(result.output.contains("NoClassDefFoundError"), result.output),
+      () -> assertFalse(result.output.contains("Could not initialize class"), result.output),
       () -> assertTrue(result.output.contains("linkjacrypto"), result.output),
       () -> assertTrue(result.output.contains("java.library.path"), result.output),
       () -> assertEquals(List.of(PREFIX + "site-a.enc", PREFIX + "site-b.enc"), fileNames(input)));
