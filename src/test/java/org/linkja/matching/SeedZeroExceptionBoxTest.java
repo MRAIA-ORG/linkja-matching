@@ -3,18 +3,21 @@ package org.linkja.matching;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.linkja.matching.FxHeadlessTestSupport.findButton;
+import static org.linkja.matching.FxHeadlessTestSupport.findCheckBox;
+import static org.linkja.matching.FxHeadlessTestSupport.findControlNextToLabel;
+import static org.linkja.matching.FxHeadlessTestSupport.findShowingDialogStage;
+import static org.linkja.matching.FxHeadlessTestSupport.findTextField;
 import static org.linkja.matching.FxHeadlessTestSupport.require;
+import static org.linkja.matching.FxHeadlessTestSupport.rethrowIfPresent;
 import static org.linkja.matching.FxHeadlessTestSupport.runOnFxAndWait;
 import static org.linkja.matching.FxHeadlessTestSupport.runProbe;
 import static org.linkja.matching.FxHeadlessTestSupport.runWithHeadlessFx;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,9 +39,7 @@ import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
-import javafx.scene.layout.GridPane;
 import javafx.stage.Stage;
-import javafx.stage.Window;
 
 /**
  * Opens the real {@link GlobalMatchTasks} window with no screen in its own Java
@@ -217,117 +218,6 @@ class SeedZeroExceptionBoxTest {
 					dialogStage.close();
 				}
 			}
-		}
-
-		private static void rethrowIfPresent(Throwable error) {
-			if (error == null) {
-				return;
-			}
-			if (error instanceof RuntimeException runtime) {
-				throw runtime;
-			}
-			if (error instanceof Error err) {
-				throw err;
-			}
-			throw new AssertionError(error);
-		}
-
-		private static Stage findShowingDialogStage(Stage mainStage) {
-			for (Window window : Window.getWindows()) {
-				if (window != mainStage && window instanceof Stage candidate && candidate.isShowing()) {
-					return candidate;
-				}
-			}
-			return null;
-		}
-
-		private static <T extends Node> T findControlNextToLabel(Parent root, String labelText, Class<T> type) {
-			Deque<Node> queue = new ArrayDeque<>();
-			queue.add(root);
-			while (!queue.isEmpty()) {
-				Node node = queue.remove();
-				if (node instanceof GridPane grid) {
-					T found = findInGrid(grid, labelText, type);
-					if (found != null) {
-						return found;
-					}
-				}
-				if (node instanceof Parent parent) {
-					queue.addAll(parent.getChildrenUnmodifiable());
-				}
-			}
-			throw new AssertionError("could not find " + type.getSimpleName() + " next to label: " + labelText);
-		}
-
-		private static <T extends Node> T findInGrid(GridPane grid, String labelText, Class<T> type) {
-			Label matchedLabel = null;
-			for (Node child : grid.getChildren()) {
-				if (child instanceof Label label && labelText.equals(label.getText())) {
-					matchedLabel = label;
-					break;
-				}
-			}
-			if (matchedLabel == null) {
-				return null;
-			}
-			Integer targetRow = rowIndexOf(matchedLabel);
-			for (Node child : grid.getChildren()) {
-				if (child != matchedLabel && type.isInstance(child) && Objects.equals(targetRow, rowIndexOf(child))) {
-					return type.cast(child);
-				}
-			}
-			return null;
-		}
-
-		private static Integer rowIndexOf(Node node) {
-			Integer row = GridPane.getRowIndex(node);
-			return row == null ? 0 : row;
-		}
-
-		private static CheckBox findCheckBox(Parent root, String text) {
-			Deque<Node> queue = new ArrayDeque<>();
-			queue.add(root);
-			while (!queue.isEmpty()) {
-				Node node = queue.remove();
-				if (node instanceof CheckBox box && text.equals(box.getText())) {
-					return box;
-				}
-				if (node instanceof Parent parent) {
-					queue.addAll(parent.getChildrenUnmodifiable());
-				}
-			}
-			throw new AssertionError("could not find CheckBox: " + text);
-		}
-
-		private static Button findButton(Parent root, String text) {
-			Deque<Node> queue = new ArrayDeque<>();
-			queue.add(root);
-			while (!queue.isEmpty()) {
-				Node node = queue.remove();
-				if (node instanceof Button button && text.equals(button.getText())) {
-					return button;
-				}
-				if (node instanceof Parent parent) {
-					queue.addAll(parent.getChildrenUnmodifiable());
-				}
-			}
-			throw new AssertionError("could not find Button: " + text);
-		}
-
-		private static TextField findTextField(Node root) {
-			require(root != null, "dialog has no content node");
-			Deque<Node> queue = new ArrayDeque<>();
-			queue.add(root);
-			while (!queue.isEmpty()) {
-				Node node = queue.remove();
-				if (node instanceof TextField field) {
-					return field;
-				}
-				if (node instanceof Parent parent) {
-					queue.addAll(parent.getChildrenUnmodifiable());
-				}
-			}
-			throw new AssertionError("could not find TextField inside Match Rules dialog");
 		}
 	}
 }

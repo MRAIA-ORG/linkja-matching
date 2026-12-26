@@ -1,5 +1,6 @@
 package org.linkja.matching;
 
+import static org.linkja.matching.FxHeadlessTestSupport.findControlNextToLabel;
 import static org.linkja.matching.FxHeadlessTestSupport.require;
 import static org.linkja.matching.FxHeadlessTestSupport.runOnFxAndWait;
 import static org.linkja.matching.FxHeadlessTestSupport.runProbe;
@@ -7,7 +8,6 @@ import static org.linkja.matching.FxHeadlessTestSupport.runWithHeadlessFx;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.Objects;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
@@ -16,9 +16,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
-import javafx.scene.control.Label;
 import javafx.scene.control.TextArea;
-import javafx.scene.layout.GridPane;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
 
@@ -54,7 +52,7 @@ class FailureTextBoxWrapTest {
 
 					Scene scene = stage.getScene();
 					require(scene != null, "window has no scene");
-					TextArea exceptionBox = findTextAreaNextToLabel(scene.getRoot(), "Exception:");
+					TextArea exceptionBox = findControlNextToLabel(scene.getRoot(), "Exception:", TextArea.class);
 					require(exceptionBox.getText().isEmpty(),
 							"expected empty failure text box, got: " + exceptionBox.getText());
 					require(exceptionBox.getPrefColumnCount() == 60,
@@ -85,48 +83,6 @@ class FailureTextBoxWrapTest {
 					stage.close();
 				}
 			});
-		}
-
-		private static TextArea findTextAreaNextToLabel(Parent root, String labelText) {
-			Deque<Node> queue = new ArrayDeque<>();
-			queue.add(root);
-			while (!queue.isEmpty()) {
-				Node node = queue.remove();
-				if (node instanceof GridPane grid) {
-					TextArea found = findInGrid(grid, labelText);
-					if (found != null) {
-						return found;
-					}
-				}
-				if (node instanceof Parent parent) {
-					queue.addAll(parent.getChildrenUnmodifiable());
-				}
-			}
-			throw new AssertionError("could not find TextArea next to label: " + labelText);
-		}
-
-		private static TextArea findInGrid(GridPane grid, String labelText) {
-			Integer targetRow = null;
-			for (Node child : grid.getChildren()) {
-				if (child instanceof Label label && labelText.equals(label.getText())) {
-					targetRow = rowIndexOf(child);
-					break;
-				}
-			}
-			if (targetRow == null) {
-				return null;
-			}
-			for (Node child : grid.getChildren()) {
-				if (child instanceof TextArea area && Objects.equals(targetRow, rowIndexOf(child))) {
-					return area;
-				}
-			}
-			return null;
-		}
-
-		private static Integer rowIndexOf(Node node) {
-			Integer row = GridPane.getRowIndex(node);
-			return row == null ? 0 : row;
 		}
 
 		private static Text findTextNode(Parent root, String expectedText) {
