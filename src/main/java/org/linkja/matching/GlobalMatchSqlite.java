@@ -87,6 +87,8 @@ public class GlobalMatchSqlite {
 	private static String atomicIntegerPath;
 	private static SeedCheck.State seedState;
 	private static final String atomicIntegerFile = "global-match-globalId.txt";
+	private static final String NO_MORE_GLOBAL_IDS = "no more Global IDs are available (the largest Global ID is "
+			+ Integer.MAX_VALUE + ")";
 	private static Integer patAliasGlobalIdCutoff = 0;
 	private static final int logInfo = 0; // normal log message
 	private static final int logWarning = 1; // warning log message
@@ -795,7 +797,7 @@ public class GlobalMatchSqlite {
 			}
 
 			if (maxGlobalId == 0) { // if no global id found
-				maxGlobalId = globalId.incrementAndGet(); // get next global Id
+				maxGlobalId = nextGlobalId(); // get next global Id
 				assignedGlobalIds++; // increment count
 			}
 
@@ -861,7 +863,7 @@ public class GlobalMatchSqlite {
 			ResultSet resultSet = pstmt1.executeQuery();
 			while (resultSet.next()) { // get row ids of unassigned patients, save to temp
 				Integer rowId = resultSet.getInt("id");
-				Integer nextGlobalId = globalId.incrementAndGet(); // assign next global id
+				Integer nextGlobalId = nextGlobalId(); // assign next global id
 				storeToTempTableIdKey(rowId, nextGlobalId); // save to temp file
 				unAssignedGlobalIds++;
 
@@ -933,7 +935,7 @@ public class GlobalMatchSqlite {
 		// loop thru patAliasMap entries to assign global ids
 		for (String patPidKey : patAliasMap.keySet()) { // only need map key not value
 
-			Integer nextGlobalId = globalId.incrementAndGet(); // get next global id
+			Integer nextGlobalId = nextGlobalId(); // get next global id
 			patAliasLastGlobalId = nextGlobalId;
 
 			String[] keyPart = patPidKey.split("\\|", -1); // split key
@@ -949,7 +951,7 @@ public class GlobalMatchSqlite {
 			}
 		}
 		if (patAliasLastGlobalId > 0) {
-			patAliasGlobalIdCutoff = ((patAliasLastGlobalId + 100) / 100) * 100; // round up to nearest 100
+			patAliasGlobalIdCutoff = nextAliasGlobalIdCutoff(patAliasLastGlobalId); // round up to nearest 100
 			globalId = new AtomicInteger(patAliasGlobalIdCutoff); // set regular global id above last alias global id
 			tempMessage = "last pat alias Global Id: " + patAliasLastGlobalId + ", setting base Global Id to: "
 					+ patAliasGlobalIdCutoff;
@@ -2070,6 +2072,35 @@ public class GlobalMatchSqlite {
 		}
 	}
 
+	/**
+	 * Returns the next Global ID, or stops the step when the largest int value
+	 * (2147483647) is already used.
+	 */
+	private int nextGlobalId() {
+		while (true) {
+			int current = globalId.get();
+			if (current >= Integer.MAX_VALUE) {
+				throw new IllegalStateException(NO_MORE_GLOBAL_IDS);
+			}
+			int next = current + 1;
+			if (globalId.compareAndSet(current, next)) {
+				return next;
+			}
+		}
+	}
+
+	/**
+	 * Rounds the last alias Global ID up to the next 100 as a long, and stops
+	 * the step when the result exceeds Integer.MAX_VALUE (2147483647).
+	 */
+	private int nextAliasGlobalIdCutoff(int lastAliasGlobalId) {
+		long rounded = ((long) lastAliasGlobalId + 100L) / 100L * 100L; // round up to nearest 100
+		if (rounded > Integer.MAX_VALUE) {
+			throw new IllegalStateException(NO_MORE_GLOBAL_IDS);
+		}
+		return (int) rounded;
+	}
+
 	public void writeAtomicIntegerSeed() {
 
 		File fileOut = new File(atomicIntegerPath);
@@ -2175,7 +2206,7 @@ public class GlobalMatchSqlite {
 			stmt0.setFetchSize(1000); //number of rows to be fetched when needed
 			ResultSet rs0 = stmt0.executeQuery();
 			while (rs0.next()) {
-				Integer nextGlobalId = globalId.incrementAndGet(); // assign next global id
+				Integer nextGlobalId = nextGlobalId(); // assign next global id
 				String currSite = rs0.getString("siteId"); // format same as below
 				String currProj = rs0.getString("projectId");
 				String currPid = rs0.getString("pidhash");
