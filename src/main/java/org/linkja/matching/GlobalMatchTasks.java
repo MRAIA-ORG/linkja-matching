@@ -251,10 +251,7 @@ public class GlobalMatchTasks extends Application {
 				exception.setText("No match rule(s) selected");
 			} else {
 				// start of popup dialog to ask Global Id seed
-				TextInputDialog dialog2 = new TextInputDialog("100");	// set default value
-				dialog2.setTitle("Global Id Selection Dialog");
-				dialog2.setHeaderText("Select Global Id seed to use");	// set title and header text
-				dialog2.setContentText("Please enter Global Id seed (0 = use number from seed file):");
+				TextInputDialog dialog2 = MatchSeedDialog.create();
 
 				Optional<String> result = dialog2.showAndWait();		// get result
 				if (result.isEmpty()) {

@@ -1,13 +1,10 @@
 package org.linkja.matching;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.linkja.matching.FxHeadlessTestSupport.require;
+import static org.linkja.matching.FxHeadlessTestSupport.runOnFxAndWait;
+import static org.linkja.matching.FxHeadlessTestSupport.runProbe;
+import static org.linkja.matching.FxHeadlessTestSupport.runWithHeadlessFx;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
-import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -16,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 
-import javafx.application.Platform;
 import javafx.concurrent.Task;
 import javafx.concurrent.Worker;
 import javafx.scene.control.Button;
@@ -33,30 +29,19 @@ class StepTaskRunnerTest {
 
 	@Test
 	void startDisablesButtonsWhileRunningAndEnablesOnSuccess() throws Exception {
-		runProbe("succeed");
+		runProbe(Probe.class, "StepTaskRunner (succeed)", "succeed");
 	}
 
 	@Test
 	void startDisablesButtonsWhileRunningAndEnablesOnFailure() throws Exception {
-		runProbe("fail");
+		runProbe(Probe.class, "StepTaskRunner (fail)", "fail");
 	}
 
 	static final class Probe {
 
 		public static void main(String[] args) throws Exception {
 			boolean shouldFail = "fail".equals(args[0]);
-			CountDownLatch fxReady = new CountDownLatch(1);
-			boolean fxStarted = false;
-			try {
-				Platform.startup(fxReady::countDown);
-				fxStarted = true;
-				require(fxReady.await(15, TimeUnit.SECONDS), "JavaFX headless platform did not start");
-				verifyStep(shouldFail);
-			} finally {
-				if (fxStarted) {
-					Platform.exit();
-				}
-			}
+			runWithHeadlessFx(() -> verifyStep(shouldFail));
 		}
 
 		private static void verifyStep(boolean shouldFail) throws Exception {
@@ -142,63 +127,5 @@ class StepTaskRunnerTest {
 								+ ", expected " + expected + " (" + phase + ")");
 			}
 		}
-
-		private static void runOnFxAndWait(Runnable action) throws Exception {
-			CountDownLatch done = new CountDownLatch(1);
-			AtomicReference<Throwable> failure = new AtomicReference<>();
-			Platform.runLater(() -> {
-				try {
-					action.run();
-				} catch (Throwable t) {
-					failure.set(t);
-				} finally {
-					done.countDown();
-				}
-			});
-			require(done.await(15, TimeUnit.SECONDS), "FX action did not complete");
-			if (failure.get() != null) {
-				if (failure.get() instanceof Exception e) {
-					throw e;
-				}
-				if (failure.get() instanceof Error e) {
-					throw e;
-				}
-				throw new AssertionError(failure.get());
-			}
-		}
-
-		private static void require(boolean condition, String detail) {
-			if (!condition) {
-				throw new AssertionError(detail);
-			}
-		}
-	}
-
-	private static void runProbe(String mode) throws Exception {
-		List<String> command = List.of(
-				Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-				"--enable-native-access=ALL-UNNAMED",
-				"-Dglass.platform=Headless",
-				"-Dprism.order=sw",
-				"-cp", System.getProperty("java.class.path"),
-				Probe.class.getName(), mode);
-		Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-		ByteArrayOutputStream output = new ByteArrayOutputStream();
-		Thread reader = Thread.ofVirtual().start(() -> {
-			try (InputStream in = process.getInputStream()) {
-				in.transferTo(output);
-			} catch (IOException ignored) {
-			}
-		});
-		boolean finished = process.waitFor(1, TimeUnit.MINUTES);
-		if (!finished) {
-			process.destroyForcibly();
-		}
-		reader.join(TimeUnit.SECONDS.toMillis(5));
-		String console = output.toString(StandardCharsets.UTF_8);
-		if (!finished) {
-			throw new IllegalStateException("headless StepTaskRunner probe did not finish (" + mode + ")\n" + console);
-		}
-		assertEquals(0, process.exitValue(), console);
 	}
 }
