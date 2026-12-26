@@ -2413,15 +2413,14 @@ public class GlobalMatchSqlite {
 					targetSite = args[param];
 				} else if (args[param].equalsIgnoreCase("--seed") && args.length > param + 1) {
 					param++;
-					tempAtomicIntegerSeed = Integer.valueOf(args[param]);
-					if (tempAtomicIntegerSeed < 0) { // stop before any step starts; 0 means the number in the seed file
-						System.out.println("Invalid --seed value: " + args[param] + " (enter 0 to use the seed file, or a larger whole number)");
-						System.exit(-1);
-					}
+					tempAtomicIntegerSeed = SeedCheck.parseSeed("--seed value", args[param]);
 				} else if ((args[param].equals("1") || args[param].equals("2"))) {
 					processStep = Integer.valueOf(args[param]);
 				}
 			}
+		} catch (IllegalArgumentException e) {
+			System.out.println(e.getMessage());
+			System.exit(-1);
 		} catch (Exception e) {
 			System.out
 					.println("Valid params: Project Root,  Step number: 1=process input files and 2=run match rules.");

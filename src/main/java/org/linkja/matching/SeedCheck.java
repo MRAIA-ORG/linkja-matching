@@ -16,7 +16,8 @@ import java.sql.SQLException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Reads the Global ID seed file and checks that the database holds no ID above it.
+ * Reads the Global ID seed file, parses seed options, and checks that the
+ * database holds no negative ID or ID above it.
  */
 final class SeedCheck {
 
@@ -85,11 +86,43 @@ final class SeedCheck {
 		return current;
 	}
 
+	/**
+	 * Parses a seed value after trimming spaces at both ends.
+	 * Accepts whole numbers from 0 to 2147483647 (0 means use the seed file).
+	 */
+	static int parseSeed(String label, String value) {
+		String trimmed = value.strip();
+		if (trimmed.isEmpty()) {
+			throw new IllegalArgumentException(
+					"Invalid " + label + ": \"" + value + "\" (empty; enter a whole number from 0 to "
+							+ Integer.MAX_VALUE + ")");
+		}
+		if (!trimmed.matches("[0-9]+")) {
+			throw new IllegalArgumentException(
+					"Invalid " + label + ": \"" + value + "\" (enter a whole number from 0 to "
+							+ Integer.MAX_VALUE + ")");
+		}
+		try {
+			return Integer.parseInt(trimmed);
+		} catch (NumberFormatException e) {
+			throw new IllegalArgumentException(
+					"Invalid " + label + ": \"" + value + "\" (out of range; enter a whole number from 0 to "
+							+ Integer.MAX_VALUE + ")",
+					e);
+		}
+	}
+
 	static String checkDatabase(Connection db, State state, int lastUsedId) throws SQLException {
-		try (PreparedStatement stmt = db.prepareStatement("SELECT COALESCE(MAX(globalId), 0) FROM GlobalMatch");
+		try (PreparedStatement stmt = db.prepareStatement(
+				"SELECT COALESCE(MIN(globalId), 0), COALESCE(MAX(globalId), 0) FROM GlobalMatch");
 				ResultSet rs = stmt.executeQuery()) {
 			rs.next();
-			int highestId = rs.getInt(1);
+			int lowestId = rs.getInt(1);
+			if (lowestId < 0) {
+				return "report step failed: GlobalMatch holds a negative Global ID (" + lowestId
+						+ "). Run the match step with a new seed above 0 (--seed, or the seed box in the window).";
+			}
+			int highestId = rs.getInt(2);
 			if (highestId > lastUsedId) {
 				boolean overridden = state != null && state.fromOverride();
 				return "report step failed: highest Global ID in GlobalMatch (" + highestId

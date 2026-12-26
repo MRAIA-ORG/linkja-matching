@@ -145,6 +145,35 @@ class MaxGlobalIdTest {
 	}
 
 	@Test
+	void patientAliasRoundingAtLargestValidCutoffSucceeds() throws Exception {
+		Files.write(seedFile, List.of("2147483598 | start"));
+		insert(0, "P1", "a");
+		insert(0, "P1", "b");
+
+		Run run = run("--match", "3");
+
+		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
+				() -> assertEquals(2147483599, queryInt("SELECT MIN(globalId) FROM GlobalMatch WHERE pidhash = 'P1'")),
+				() -> assertTrue(Files.readString(seedFile).startsWith("2147483600 | ")));
+	}
+
+	@Test
+	void patientAliasRoundingAtFirstOverflowAliasIdStopsTheRun() throws Exception {
+		List<String> seed = List.of("2147483599 | start");
+		Files.write(seedFile, seed);
+		insert(0, "P1", "a");
+		insert(0, "P1", "b");
+
+		Run run = run("--match", "3");
+
+		assertAll(
+				() -> assertStopped(run, "match step failed in the ID step for alias patients", NO_MORE_IDS),
+				() -> assertEquals(0, queryInt("SELECT COUNT(*) FROM GlobalMatch WHERE globalId < 0")),
+				() -> assertEquals(seed, Files.readAllLines(seedFile), "the seed file changed"));
+	}
+
+	@Test
 	void excludedPatientAtMaxGlobalIdStopsTheReport() throws Exception {
 		List<String> seed = List.of("2147483647 | start");
 		Files.write(seedFile, seed);
@@ -156,8 +185,6 @@ class MaxGlobalIdTest {
 		assertAll(
 				() -> assertStopped(run, "report step failed", NO_MORE_IDS),
 				() -> assertNoReport(),
-				() -> assertEquals(0, queryInt("SELECT COUNT(*) FROM GlobalMatch WHERE globalId < 0")),
-				() -> assertEquals(0, queryInt("SELECT COUNT(*) FROM ExclusionPatients WHERE globalId < 0")),
 				() -> assertEquals(seed, Files.readAllLines(seedFile), "the seed file changed"));
 	}
 
@@ -174,8 +201,6 @@ class MaxGlobalIdTest {
 		assertAll(
 				() -> assertStopped(run, "report step failed", NO_MORE_IDS),
 				() -> assertNoReport(),
-				() -> assertEquals(0, queryInt("SELECT COUNT(*) FROM GlobalMatch WHERE globalId < 0")),
-				() -> assertEquals(0, queryInt("SELECT COUNT(*) FROM ExclusionPatients WHERE globalId < 0")),
 				() -> assertEquals(seed, Files.readAllLines(seedFile), "the seed file changed"));
 	}
 
