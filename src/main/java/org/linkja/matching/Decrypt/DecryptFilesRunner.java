@@ -88,7 +88,7 @@ public class DecryptFilesRunner {
     }
 
     Arrays.sort(fileList);
-    File privateKeyFile = Paths.get(projectDirectory.getAbsolutePath(), decryptionKeyName).toFile();
+    File privateKeyFile = projectDirectory.toPath().resolve(decryptionKeyName).toFile();
     List<String> failures = new ArrayList<>();
     List<File> readableFiles = new ArrayList<>();
     Map<String, List<String>> signatureGroups = new LinkedHashMap<>();

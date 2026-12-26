@@ -57,7 +57,7 @@ All sites of a project must use hashing libraries built with the same secret. Bu
 
 While it decrypts one file, `--decrypt` writes rows to a temporary `.csv.part` file and moves it to `.csv` only after the whole file passes. When decryption fails after it starts on a file, `--decrypt` deletes that `.csv.part` file if the folder is writable. In a folder that the run cannot write to, the `.csv.part` file can stay and hold decrypted rows. When the file is damaged, the failure list does not name that `.csv.part` file. The load step reads only `.csv` files, so it ignores `.csv.part` files.
 
-A run that stops abruptly (e.g. a killed process or power loss) can leave a `.csv.part` file in `data/input`. A leftover `.csv.part` file is removed only when a later run starts to decrypt that file, whether that run passes or fails. It stays after a header that cannot be read or that has too many columns, a signature stop, or a missing native library.
+A run that stops abruptly (e.g. a killed process or power loss) can leave a `.csv.part` file in `data/input`. A leftover `.csv.part` file is removed only when a later run starts to decrypt that file, whether that run passes or fails. It stays after a header that cannot be read, has too many columns, or overflows the block count, a signature stop, or a missing native library.
 
 When decryption fails for a file or stops for different library signatures, any older `.csv` file already in `data/input` stays unchanged, and the failure output names it. A later load step still reads that older `.csv` file, so move it out of `data/input` before loading.
 
@@ -71,13 +71,15 @@ Decryption uses the following parameters, all of which are required:
 --decrypt            Enables the decryption mode
 --directory          The root directory of the project.  The program assumes the project structure
                      follows our convention of a `data/input` sub folder under which the encrypted files
-                     are stored.  The private RSA key is in the root directory itself.
+                     are stored.  Relative --decryptionKey paths are resolved from this directory.
 --prefix             The prefix of all encrypted file names (e.g., hashes)
 --suffix             The suffix (extension) of all encrypted file names (e.g., .enc).
                      It is recommended to include the '.' in the extension.
---decryptionKey      The name of the RSA private key to decrypt the files.  This should be the private
-                     part of the public key shared with each hashing site.
-                     This is JUST the file name - the program looks for it directly in --directory.
+--decryptionKey      The path to the RSA private key to decrypt the files.  This should be the private
+                     part of the public key shared with each hashing site.  Pass a path relative to
+                     --directory (e.g., private.key) or an absolute path.  A path starting with a
+                     leading separator (/ on Linux/macOS or \ on Windows) is resolved from the root,
+                     not under --directory.
 ```
 
 **Example**
