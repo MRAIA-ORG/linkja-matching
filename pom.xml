@@ -53,13 +53,24 @@
 
     <repositories>
       <repository>
+        <id>central</id>
+        <name>Central Repository</name>
+        <url>https://repo.maven.apache.org/maven2</url>
+        <releases>
+          <enabled>true</enabled>
+        </releases>
+        <snapshots>
+          <enabled>false</enabled>
+        </snapshots>
+      </repository>
+      <repository>
         <id>linkja-mvn-repo</id>
         <url>https://raw.githubusercontent.com/MRAIA-ORG/linkja-mvn-repo/master</url>
         <releases>
           <enabled>true</enabled>
         </releases>
         <snapshots>
-          <enabled>true</enabled>
+          <enabled>false</enabled>
         </snapshots>
       </repository>
     </repositories>
