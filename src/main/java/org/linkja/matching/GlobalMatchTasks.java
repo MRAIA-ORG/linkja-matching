@@ -266,9 +266,6 @@ public class GlobalMatchTasks extends Application {
 					exception.setText(e.getMessage());
 					return;
 				}
-				if (globalIdSeed == 0) {
-					exception.setText("Global Id seed 0: using the number from the seed file");
-				}
 
 				final String stepProjectRoot = baseDirectory.getText();	// read project root on the JavaFX thread
 				final List<Integer> ruleList = checkedRules.stream()
