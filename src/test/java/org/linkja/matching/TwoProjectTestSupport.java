@@ -27,6 +27,10 @@ final class TwoProjectTestSupport {
 	}
 
 	static Path createProject(Path projectRoot, String seedLine) throws Exception {
+		return createProject(projectRoot, "0", seedLine);
+	}
+
+	static Path createProject(Path projectRoot, String matchingRules, String seedLine) throws Exception {
 		Path data = Files.createDirectories(projectRoot.resolve("data"));
 		Files.createDirectories(data.resolve("input"));
 		Files.createDirectories(data.resolve("processed"));
@@ -40,8 +44,10 @@ final class TwoProjectTestSupport {
 				"DbName=matching.db",
 				"InputFileNamePrefix=hashes",
 				"InputFileNameSuffix=.csv",
-				"MatchingRules=0"));
-		Files.write(config.resolve("global-match-globalId.txt"), List.of(seedLine));
+				"MatchingRules=" + matchingRules));
+		if (seedLine != null) {
+			Files.write(config.resolve("global-match-globalId.txt"), List.of(seedLine));
+		}
 		createTables(data.resolve("matching.db"));
 		return projectRoot;
 	}
