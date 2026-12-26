@@ -2,11 +2,9 @@ package org.linkja.matching;
 
 import java.io.BufferedReader;
 import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -48,27 +46,18 @@ final class SeedCheck {
 			return new State(new AtomicInteger(seed), null, null, null, false);
 		} catch (IOException | RuntimeException e) {
 			String error = failureMessage(path, e);
-			String reportError = e instanceof FileNotFoundException && isMissingFile(path)
+			String reportError = Files.notExists(Path.of(path), LinkOption.NOFOLLOW_LINKS)
 					? missingSeedReportMessage(path)
 					: error;
 			return new State(null, error, reportError, e, false);
 		}
 	}
 
-	private static boolean isMissingFile(String path) {
-		if (path == null) {
-			return false;
-		}
-		try {
-			return Files.notExists(Path.of(path), LinkOption.NOFOLLOW_LINKS);
-		} catch (InvalidPathException e) {
-			return false;
-		}
-	}
-
 	private static String missingSeedReportMessage(String path) {
 		return "report step failed: seed file " + path
-				+ " does not exist. Run the match step with a seed above 0.";
+				+ " does not exist. Run the match step with a seed above 0."
+				+ " Use a seed no lower than the highest Global ID already used."
+				+ " Check earlier reports or the highest number on a \"Global Id ending seed\" line in the match logs.";
 	}
 
 	static String stepError(State state) {

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -18,9 +19,11 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,9 +33,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Checks the report error message when the seed file is missing before the
- * first match, and checks that existing bad or unreadable seed files and the
- * load and match steps keep their existing seed error text.
+ * Checks the report error message when the seed file is missing, and checks
+ * that existing bad, unreadable, or broken-symlink seed files and the load and
+ * match steps keep their existing seed error text.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class ReportMissingSeedMessageTest {
@@ -81,8 +84,8 @@ class ReportMissingSeedMessageTest {
 
 		assertAll(
 				() -> assertNotEquals(0, run.exitCode(), run.console()),
-				() -> assertLineContainsAll(run.console(), SEED_FILE_NAME, "seed file", MISSING_REPORT_GUIDANCE),
-				() -> assertLineContainsAll(log, SEED_FILE_NAME, "seed file", MISSING_REPORT_GUIDANCE),
+				() -> assertMissingSeedGuidance(run.console()),
+				() -> assertMissingSeedGuidance(log),
 				() -> assertNoReport(),
 				() -> assertTrue(Files.notExists(seedFile), "seed file was created"));
 	}
@@ -96,9 +99,9 @@ class ReportMissingSeedMessageTest {
 
 		assertAll(
 				() -> assertEquals(0, run.exitCode(), run.console()),
-				() -> assertLineContainsAll(run.console(), SEED_FILE_NAME, "seed file", MISSING_REPORT_GUIDANCE),
+				() -> assertMissingSeedGuidance(run.console()),
 				() -> assertTrue(run.console().contains("Log file: "), run.console()),
-				() -> assertLineContainsAll(log, SEED_FILE_NAME, "seed file", MISSING_REPORT_GUIDANCE),
+				() -> assertMissingSeedGuidance(log),
 				() -> assertNoReport(),
 				() -> assertTrue(Files.notExists(seedFile), "seed file was created"));
 	}
@@ -117,15 +120,7 @@ class ReportMissingSeedMessageTest {
 		Run run = run("--report", "All");
 		String log = readLog();
 
-		assertAll(
-				() -> assertNotEquals(0, run.exitCode(), run.console()),
-				() -> assertLineContainsAll(run.console(), "seed file step failed", SEED_FILE_NAME),
-				() -> assertLineContainsAll(log, "seed file step failed", SEED_FILE_NAME),
-				() -> assertFalse(run.console().contains(MISSING_REPORT_GUIDANCE), run.console()),
-				() -> assertFalse(log.contains(MISSING_REPORT_GUIDANCE), log),
-				() -> assertFalse(run.console().contains("does not exist"), run.console()),
-				() -> assertFalse(log.contains("does not exist"), log),
-				() -> assertNoReport());
+		assertExistingSeedFailure(run, log);
 	}
 
 	@Test
@@ -139,18 +134,26 @@ class ReportMissingSeedMessageTest {
 			Run run = run("--report", "All");
 			String log = readLog();
 
-			assertAll(
-					() -> assertNotEquals(0, run.exitCode(), run.console()),
-					() -> assertLineContainsAll(run.console(), "seed file step failed", SEED_FILE_NAME),
-					() -> assertLineContainsAll(log, "seed file step failed", SEED_FILE_NAME),
-					() -> assertFalse(run.console().contains(MISSING_REPORT_GUIDANCE), run.console()),
-					() -> assertFalse(log.contains(MISSING_REPORT_GUIDANCE), log),
-					() -> assertFalse(run.console().contains("does not exist"), run.console()),
-					() -> assertFalse(log.contains("does not exist"), log),
-					() -> assertNoReport());
+			assertExistingSeedFailure(run, log);
 		} finally {
 			seedFile.toFile().setReadable(true);
 		}
+	}
+
+	@Test
+	void reportWithBrokenSeedSymlinkKeepsExistingMessage() throws Exception {
+		Path missingTarget = root.resolve("missing-seed-target.txt");
+		try {
+			Files.createSymbolicLink(seedFile, missingTarget);
+		} catch (UnsupportedOperationException | FileSystemException e) {
+			Assumptions.abort("cannot create symbolic links here: " + e);
+		}
+		insert(0, "P1", "a");
+
+		Run run = run("--report", "All");
+		String log = readLog();
+
+		assertExistingSeedFailure(run, log);
 	}
 
 	@ParameterizedTest
@@ -189,16 +192,38 @@ class ReportMissingSeedMessageTest {
 		}
 	}
 
+	private void assertExistingSeedFailure(Run run, String log) {
+		assertAll(
+				() -> assertNotEquals(0, run.exitCode(), run.console()),
+				() -> assertLineContainsAll(run.console(), "seed file step failed", SEED_FILE_NAME),
+				() -> assertLineContainsAll(log, "seed file step failed", SEED_FILE_NAME),
+				() -> assertFalse(run.console().contains(MISSING_REPORT_GUIDANCE), run.console()),
+				() -> assertFalse(log.contains(MISSING_REPORT_GUIDANCE), log),
+				() -> assertFalse(run.console().contains("does not exist"), run.console()),
+				() -> assertFalse(log.contains("does not exist"), log),
+				() -> assertNoReport());
+	}
+
+	private static void assertMissingSeedGuidance(String text) {
+		String line = findLineContainingAll(text, SEED_FILE_NAME, "seed file", MISSING_REPORT_GUIDANCE,
+				"no lower than the highest Global ID", "earlier reports", "Global Id ending seed", "match logs");
+		assertFalse(line.toLowerCase(Locale.ROOT).contains("database"), line);
+		assertFalse(line.toLowerCase(Locale.ROOT).contains("globalmatch"), line);
+	}
+
 	private static void assertLineContainsAll(String text, String... parts) {
-		boolean matched = text.lines().anyMatch(line -> {
+		findLineContainingAll(text, parts);
+	}
+
+	private static String findLineContainingAll(String text, String... parts) {
+		return text.lines().filter(line -> {
 			for (String part : parts) {
 				if (!line.contains(part)) {
 					return false;
 				}
 			}
 			return true;
-		});
-		assertTrue(matched, "no single line with " + List.of(parts) + ": " + text);
+		}).findFirst().orElseThrow(() -> new AssertionError("no single line with " + List.of(parts) + ": " + text));
 	}
 
 	private String readLog() throws Exception {
