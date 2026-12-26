@@ -187,7 +187,7 @@ class OneDatabasePerProjectTest {
 		Path multiLoad = createProject(tempRoot.resolve("multiLoad"), "0 | start");
 		writeInput(multiLoad, "hashes_1.csv", row("001", "Proj", P1, H1, U1));
 		runWindowSession("load", multiLoad.toString());
-		writeInput(multiLoad, "hashes_2.csv", row("001", "Proj", P2, H1, U2));
+		writeInput(multiLoad, "hashes_2.csv", row("002", "Proj", P2, H1, U2));
 		runWindowSession(
 				"load", multiLoad.toString(),
 				"match", multiLoad.toString(),

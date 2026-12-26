@@ -26,6 +26,18 @@ You can run the executable JAR file for your platform using the standard Java co
 
 The program has two modes: command line, and a GUI.  By default it will run as a command line application.  If you would like to use the GUI, specify `--gui` from the command line.
 
+### Loading
+
+The load step stores the rows of each input file in `data/input`, then rebuilds `GlobalMatch`.
+
+- Each file replaces all prior rows of the same `siteId` and `projectId` in `InclusionPatients` and `ExclusionPatients`. This happens inside the database transaction of the file. Rows of other sites and projects stay.
+- When a file replaces prior rows, the log gives the number of rows removed from each table, with the site and project.
+- If a file fails partway, the transaction rolls back and all prior rows stay. The file stays in `data/input`.
+- A file with no valid row (e.g. only a header) removes nothing.
+- A row written to the `.bad` file is not stored. If the same file replaces that site and project, the prior row of that patient is still removed.
+- Put only one input file for each `siteId` and `projectId` in `data/input` for one load run. A second file for the same pair replaces the rows of the first.
+- A load resets the Global IDs in `GlobalMatch` to `0`. Run the match step again before you make a report.
+
 ### Decryption
 
 You can run the executable JAR file (the one including `with-dependencies` in the file name) using the standard Java command:
