@@ -106,9 +106,7 @@ public class GlobalMatchTasks extends Application {
 		message = new TextArea("");		// Create the TextAreas
 		message.setPrefColumnCount(60);
 		message.setPrefRowCount(5);
-		exception = new TextArea("");
-		exception.setPrefColumnCount(60);
-		exception.setPrefRowCount(3);
+		exception = FailureTextBox.create();
 
 		GridPane topGrid = new GridPane();
 		topGrid.setVgap(5);					//Set vertical gap 
