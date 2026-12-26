@@ -473,21 +473,7 @@ public class GlobalMatchTasks extends Application {
 	 * Accepts whole numbers from 0 to 2147483647 (0 means use the seed file).
 	 */
 	static int parseGlobalIdSeed(String value) {
-		String trimmed = value.strip();
-		if (trimmed.isEmpty()) {
-			throw new IllegalArgumentException(
-					"Invalid Global Id seed: \"" + value + "\" (empty; enter a whole number from 0 to 2147483647)");
-		}
-		if (!trimmed.matches("[0-9]+")) {
-			throw new IllegalArgumentException(
-					"Invalid Global Id seed: \"" + value + "\" (enter a whole number from 0 to 2147483647)");
-		}
-		try {
-			return Integer.parseInt(trimmed);
-		} catch (NumberFormatException e) {
-			throw new IllegalArgumentException(
-					"Invalid Global Id seed: \"" + value + "\" (enter a whole number from 0 to 2147483647)", e);
-		}
+		return SeedCheck.parseSeed("Global Id seed", value);
 	}
 
 	/**
