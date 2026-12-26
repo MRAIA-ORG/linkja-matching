@@ -48,7 +48,8 @@ jobs:
       - name: Check the jar holds Linux JavaFX
         run: |
           set -- target/*-jar-with-dependencies.jar
-          [ "$#" -eq 1 ] && [ -f "$1" ]
+          [ "$#" -eq 1 ]
+          [ -f "$1" ]
           case "$1" in
             target/*-linux-jar-with-dependencies.jar) ;;
             *) echo "Expected a -linux-jar-with-dependencies.jar file, got: $1"; exit 1 ;;
