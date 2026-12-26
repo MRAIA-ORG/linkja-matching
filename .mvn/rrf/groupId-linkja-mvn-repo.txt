@@ -1,0 +1,2 @@
+# Limit linkja-mvn-repo to org.linkja artifacts only.
+org.linkja
