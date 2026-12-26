@@ -2,9 +2,11 @@ package org.linkja.matching;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 
-import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,9 +39,6 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * The load step keeps a row out of the match when hash3 and hash4 are both
  * empty. So each row has its own hash4 value, which matches no other row.
- *
- * The load step waits one second for each index, so this test takes more than
- * 15 seconds.
  */
 class JoinMatchGroupsTest {
 
@@ -89,6 +88,43 @@ class JoinMatchGroupsTest {
 				() -> assertEquals(rowsOfPerson.size(), allIds.size(), "each person has a different Global ID: " + ids));
 	}
 
+	/**
+	 * Checks that the group compare uses value equality. Normal load and match runs
+	 * store one Integer object for a group, so this test sets the private maps with
+	 * equal group numbers above 127 in two different Integer objects.
+	 */
+	@Test
+	void equalGroupNumbersInDifferentIntegerObjectsStayOneGroup(@TempDir Path root) throws Exception {
+		createProject(root);
+		GlobalMatchSqlite tool = new GlobalMatchSqlite(root.toString(), 0);
+
+		Integer firstGroupId = Integer.valueOf(200);
+		Integer secondGroupId = Integer.valueOf(200);
+		assertNotSame(firstGroupId, secondGroupId, "group numbers above 127 must be different Integer objects");
+
+		Map<Integer, Set<Integer>> groups = new HashMap<>();
+		groups.put(firstGroupId, new HashSet<>(List.of(200, 201)));
+		Map<Integer, Integer> links = new HashMap<>();
+		links.put(200, firstGroupId);
+		links.put(201, secondGroupId);
+
+		Field mapField = GlobalMatchSqlite.class.getDeclaredField("patGlobalIdMap");
+		mapField.setAccessible(true);
+		mapField.set(tool, groups);
+
+		Field linkField = GlobalMatchSqlite.class.getDeclaredField("patGlobalIdMapLink");
+		linkField.setAccessible(true);
+		linkField.set(tool, links);
+
+		Method addToGroup = GlobalMatchSqlite.class.getDeclaredMethod("addToGlobalIdGroup", ArrayList.class);
+		addToGroup.setAccessible(true);
+		addToGroup.invoke(tool, new ArrayList<>(List.of(200, 201, 202)));
+
+		assertAll(
+				() -> assertEquals(Map.of(200, Set.of(200, 201, 202)), groups, "the group stays intact with the new row"),
+				() -> assertEquals(Map.of(200, 200, 201, 200, 202, 200), links, "every row points to group 200"));
+	}
+
 	private void row(String person, int hash1, int hash2, int hash3, int hash5) {
 		int rowNumber = nextRow++;
 		String pid = hex(1000 + rowNumber);
@@ -111,21 +147,9 @@ class JoinMatchGroupsTest {
 
 	/** Runs load, match rule 0 and report in a new project folder. Returns PIDHASH -> Global ID. */
 	private Map<String, String> runTool(Path root) throws Exception {
-		Path data = Files.createDirectories(root.resolve("data"));
-		Path output = Files.createDirectories(data.resolve("output"));
-		Files.createDirectories(data.resolve("processed"));
-		Path config = Files.createDirectories(root.resolve("config"));
-		Files.write(Files.createDirectories(data.resolve("input")).resolve("hashes_001.csv"), lines);
-		Files.write(config.resolve("global-match.properties"), List.of(
-				"InputFilesDirectory=%ProjectRoot%/data/input",
-				"OutputFilesDirectory=%ProjectRoot%/data/output",
-				"ProcessedFilesDirectory=%ProjectRoot%/data/processed",
-				"DbDirectory=%ProjectRoot%/data/",
-				"DbName=matching.db",
-				"InputFileNamePrefix=hashes",
-				"InputFileNameSuffix=.csv",
-				"MatchingRules=0"));
-		Files.write(config.resolve("global-match-globalId.txt"), List.of("0 | start"));
+		Path data = createProject(root);
+		Path output = data.resolve("output");
+		Files.write(data.resolve("input").resolve("hashes_001.csv"), lines);
 		createTables(data.resolve("matching.db"));
 
 		GlobalMatchSqlite tool = new GlobalMatchSqlite(root.toString(), 0);
@@ -145,12 +169,29 @@ class JoinMatchGroupsTest {
 		return globalIdOfRow;
 	}
 
+	private static Path createProject(Path root) throws Exception {
+		Path data = Files.createDirectories(root.resolve("data"));
+		Files.createDirectories(data.resolve("input"));
+		Files.createDirectories(data.resolve("output"));
+		Files.createDirectories(data.resolve("processed"));
+		Path config = Files.createDirectories(root.resolve("config"));
+		Files.write(config.resolve("global-match.properties"), List.of(
+				"InputFilesDirectory=%ProjectRoot%/data/input",
+				"OutputFilesDirectory=%ProjectRoot%/data/output",
+				"ProcessedFilesDirectory=%ProjectRoot%/data/processed",
+				"DbDirectory=%ProjectRoot%/data/",
+				"DbName=matching.db",
+				"InputFileNamePrefix=hashes",
+				"InputFileNameSuffix=.csv",
+				"MatchingRules=0"));
+		Files.write(config.resolve("global-match-globalId.txt"), List.of("0 | start"));
+		return data;
+	}
+
 	private static void createTables(Path dbFile) throws Exception {
 		String ddl;
 		try (InputStream in = JoinMatchGroupsTest.class.getResourceAsStream("/GlobalMatchDDL-v2.txt")) {
 			ddl = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-		} catch (IOException e) {
-			throw new IllegalStateException(e);
 		}
 		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + dbFile);
 				Statement statement = db.createStatement()) {

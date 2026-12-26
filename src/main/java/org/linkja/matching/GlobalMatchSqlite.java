@@ -476,10 +476,6 @@ public class GlobalMatchSqlite {
 			writeLog(logTask, tempMessage, true);
 			try (PreparedStatement pstmt1 = db.prepareStatement(indexSql[i])) {
 				pstmt1.executeUpdate(); // update this record
-				try {
-					Thread.sleep(1000);
-				} catch (InterruptedException e) {
-				} // pause to let catch up
 			}
 		}
 		//try { db.commit(); } catch (SQLException e) { e.printStackTrace(); }
