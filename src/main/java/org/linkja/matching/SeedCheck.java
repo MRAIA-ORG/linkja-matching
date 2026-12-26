@@ -33,16 +33,27 @@ final class SeedCheck {
 		try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(path)))) {
 			String line = br.readLine();
 			if (line == null || line.trim().isEmpty()) {
-				throw new IOException("seed file is empty");
+				return invalidSeedState(path, "seed file is empty");
 			}
 			int pipeIndex = line.indexOf(delimPipe);
 			if (pipeIndex < 0) {
-				throw new IllegalArgumentException("missing '" + delimPipe + "' in seed line");
+				return invalidSeedState(path, "missing '" + delimPipe + "' in seed line \"" + line.trim() + "\"");
 			}
-			int seed = Integer.valueOf(line.substring(0, pipeIndex).trim());
+			String seedText = line.substring(0, pipeIndex).trim();
+			if (seedText.isEmpty()) {
+				return invalidSeedState(path, "seed value is empty in seed line \"" + line.trim() + "\"");
+			}
+			int seed;
+			try {
+				seed = Integer.parseInt(seedText);
+			} catch (NumberFormatException e) {
+				String problem = seedText.matches("[+-]?[0-9]+")
+						? "seed is out of range (" + seedText + ")"
+						: "seed is not a whole number (\"" + seedText + "\")";
+				return invalidSeedState(path, problem);
+			}
 			if (seed < 0) {
-				String error = negativeSeedMessage(path, seed);
-				return new State(null, error, error, null, false);
+				return invalidSeedState(path, "seed is negative (" + seed + ")");
 			}
 			return new State(new AtomicInteger(seed), null, null, null, false);
 		} catch (IOException | RuntimeException e) {
@@ -54,8 +65,13 @@ final class SeedCheck {
 		}
 	}
 
-	private static String negativeSeedMessage(String path, int seed) {
-		return "seed file step failed for file " + path + ": seed is negative (" + seed + ")."
+	private static State invalidSeedState(String path, String problem) {
+		String error = invalidSeedMessage(path, problem);
+		return new State(null, error, error, null, false);
+	}
+
+	private static String invalidSeedMessage(String path, String problem) {
+		return "seed file step failed for file " + path + ": " + problem + "."
 				+ " Run the match step with a seed above 0 (--seed, or the seed box in the window)."
 				+ " Use a seed no lower than the highest Global ID already used."
 				+ " Check the highest Global ID in any earlier report and the highest number on a \"Global Id ending seed\" line in the match logs."
