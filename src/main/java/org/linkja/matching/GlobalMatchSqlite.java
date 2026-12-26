@@ -334,12 +334,12 @@ public class GlobalMatchSqlite {
 				}
 			}
 			System.out.println("after commitCount: " + storedCount);
-			saveExclusionPatients(exclusionPats); // go save exclusion patients
+			int excludedCount = saveExclusionPatients(exclusionPats); // rows that the inserts stored for exclusion
 
 			int dataRows = Math.max(recordsRead - recordsToSkip, 0);
-			if (dataRows != storedCount + invalidCount + exclusionPats.size()) {
+			if (dataRows != storedCount + invalidCount + excludedCount) {
 				throw new IllegalStateException(dataRows + " data rows, but " + storedCount + " stored for matching, "
-						+ invalidCount + " written to the .bad file and " + exclusionPats.size() + " held for exclusion");
+						+ invalidCount + " written to the .bad file and " + excludedCount + " held for exclusion");
 			}
 			db.commit();
 			db.setAutoCommit(true);
@@ -415,9 +415,11 @@ public class GlobalMatchSqlite {
 		return new StepFailedException(message, cause);
 	}
 
-	public void saveExclusionPatients(List<String> exclusionPats) throws SQLException {
+	/** Stores the excluded rows of one file and returns the count stored by the database. */
+	public int saveExclusionPatients(List<String> exclusionPats) throws SQLException {
 		tempMessage = "storing " + exclusionPats.size() + " exclusion patient(s)";
 		writeLog(logInfo, tempMessage, true);
+		int storedCount = 0;
 
 		for (String entry : exclusionPats) {
 			String[] splitLine = null;
@@ -446,9 +448,10 @@ public class GlobalMatchSqlite {
 				pstmt.setString(13, splitLine[hash9Idx]);
 				pstmt.setString(14, splitLine[hash10Idx]);
 
-				pstmt.executeUpdate(); // store to database
+				storedCount += pstmt.executeUpdate(); // store to database
 			}
 		}
+		return storedCount;
 	}
 
 	public void indexGlobalMatchTable() throws SQLException {
