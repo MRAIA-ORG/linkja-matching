@@ -106,6 +106,7 @@ final class MatchRuleTestSupport {
 			insert.setString(1, siteId);
 			insert.setString(2, projectId);
 			insert.setString(3, pidhash);
+			// Empty hash3 and hash4 match the exclusion load rule in GlobalMatchSqlite.java line 293.
 			bindHashes(insert, 4, Map.of(3, "", 4, ""));
 			insert.executeUpdate();
 		}

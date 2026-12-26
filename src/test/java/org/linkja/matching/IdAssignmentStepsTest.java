@@ -165,7 +165,7 @@ class IdAssignmentStepsTest {
 		int savedSeed = support.readSeed();
 
 		assertAll(
-				() -> assertTrue(ids.values().stream().allMatch(id -> id > 0), "zero rows should stay at 0: " + ids),
+				() -> assertTrue(ids.values().stream().allMatch(id -> id > 0), "no row should stay at 0: " + ids),
 				() -> assertEquals(1, ids.get(10), "row id 10 should get Global ID 1: " + ids),
 				() -> assertEquals(2, ids.get(25), "row id 25 should get Global ID 2: " + ids),
 				() -> assertEquals(3, ids.get(40), "row id 40 should get Global ID 3: " + ids),

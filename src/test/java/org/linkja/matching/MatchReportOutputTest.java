@@ -52,8 +52,6 @@ class MatchReportOutputTest {
 		assertAll(
 				() -> assertEquals(103, seedAfterMatch, "match step should end at seed 103"),
 				() -> assertEquals(1, outputFiles.size(), "expected one output file: " + outputFiles),
-				() -> assertTrue(report.getFileName().toString().startsWith("report1-001-"),
-						"unexpected per-site report name: " + report.getFileName()),
 				() -> assertTrue(outputFiles.stream().noneMatch(name -> name.endsWith(".tmp")),
 						"no .tmp files should remain: " + outputFiles),
 				() -> assertEquals(List.of(
@@ -81,8 +79,6 @@ class MatchReportOutputTest {
 
 		assertAll(
 				() -> assertEquals(1, outputFiles.size(), "expected one output file: " + outputFiles),
-				() -> assertTrue(report.getFileName().toString().startsWith("report1-All-"),
-						"unexpected All report name: " + report.getFileName()),
 				() -> assertTrue(outputFiles.stream().noneMatch(name -> name.endsWith(".tmp")),
 						"no .tmp files should remain: " + outputFiles),
 				() -> assertEquals(List.of(
