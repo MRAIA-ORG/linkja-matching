@@ -35,7 +35,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * Makes the load step fail on invented hash values, and checks that the run
  * stops with an error. Each run is a child process, to read its exit code.
  *
- * The load step waits one second for each index, so the tests run in parallel.
+ * Each test starts a child process, so the tests run in parallel.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class LoadStepFailureTest {

@@ -39,9 +39,6 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * The load step keeps a row out of the match when hash3 and hash4 are both
  * empty. So each row has its own hash4 value, which matches no other row.
- *
- * The load step waits one second for each index, so this test takes more than
- * 15 seconds.
  */
 class JoinMatchGroupsTest {
 
