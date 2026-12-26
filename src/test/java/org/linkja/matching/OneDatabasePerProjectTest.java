@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -120,10 +121,18 @@ class OneDatabasePerProjectTest {
 				"report", projectB.toString());
 
 		List<Path> filesWithARows = new ArrayList<>();
+		int dbFilesChecked = 0;
 		try (Stream<Path> walk = Files.walk(projectB)) {
 			for (Path file : walk.filter(Files::isRegularFile).toList()) {
 				String name = file.getFileName().toString();
-				if (name.endsWith(".db") || name.startsWith("match-log-")) {
+				if (name.startsWith("match-log-")) {
+					continue;
+				}
+				if (name.endsWith(".db")) {
+					dbFilesChecked++;
+					if (dbHasProjectARows(file)) {
+						filesWithARows.add(file);
+					}
 					continue;
 				}
 				String text = Files.readString(file, StandardCharsets.UTF_8);
@@ -132,6 +141,7 @@ class OneDatabasePerProjectTest {
 				}
 			}
 		}
+		assertEquals(1, dbFilesChecked, "project B should have its SQLite database");
 		assertEquals(List.of(), filesWithARows, "project B should contain no rows of project A");
 	}
 
@@ -274,17 +284,44 @@ class OneDatabasePerProjectTest {
 		runJava(GlobalMatchSqlite.class.getName(), args.toArray(String[]::new));
 	}
 
+	private static boolean dbHasProjectARows(Path dbPath) throws SQLException {
+		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + dbPath);
+				Statement s = db.createStatement()) {
+			for (String table : List.of("GlobalMatch", "InclusionPatients", "ExclusionPatients")) {
+				try (ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM " + table
+						+ " WHERE pidhash IN ('" + PA1 + "', '" + PA2 + "') OR projectId = 'ProjA'")) {
+					if (rs.next() && rs.getInt(1) > 0) {
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
 	private static void runJava(String mainClass, String... args) throws Exception {
 		List<String> command = new ArrayList<>(List.of(
 				Path.of(System.getProperty("java.home"), "bin", "java").toString(),
 				"-cp", System.getProperty("java.class.path"), mainClass));
 		command.addAll(List.of(args));
 		Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-		if (!process.waitFor(2, TimeUnit.MINUTES)) {
+		ByteArrayOutputStream output = new ByteArrayOutputStream();
+		Thread reader = Thread.ofVirtual().start(() -> {
+			try (InputStream in = process.getInputStream()) {
+				in.transferTo(output);
+			} catch (IOException ignored) {
+			}
+		});
+		boolean finished = process.waitFor(2, TimeUnit.MINUTES);
+		if (!finished) {
 			process.destroyForcibly();
-			throw new IllegalStateException("run did not finish: " + mainClass);
 		}
-		assertEquals(0, process.exitValue(), new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+		reader.join(TimeUnit.SECONDS.toMillis(5));
+		String console = output.toString(StandardCharsets.UTF_8);
+		if (!finished) {
+			throw new IllegalStateException("run did not finish: " + mainClass + "\n" + console);
+		}
+		assertEquals(0, process.exitValue(), console);
 	}
 
 	private static void createTables(Path dbFile) throws Exception {
