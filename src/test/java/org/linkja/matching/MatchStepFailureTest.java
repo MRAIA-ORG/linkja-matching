@@ -330,6 +330,77 @@ class MatchStepFailureTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = { "1", "o'1", "\u00A0" })
+	void anUnknownSiteStopsTheReportBeforeChangingData(String unknownSite) throws Exception {
+		Files.write(seedFile, List.of("8 | start"));
+		insert(7, "P1", "a");
+		insert(8, "P2", "b");
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
+
+		Run run = run("--report", unknownSite);
+
+		assertAll(
+				() -> assertStopped(run, "report step failed", unknownSite),
+				() -> assertNoReport(),
+				() -> assertEquals(List.of("8 | start"), Files.readAllLines(seedFile), "the seed file changed"),
+				() -> assertEquals(2, queryInt("SELECT COUNT(*) FROM GlobalMatch")),
+				() -> assertEquals(7, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P1'")),
+				() -> assertEquals(8, queryInt("SELECT globalId FROM GlobalMatch WHERE pidhash = 'P2'")),
+				() -> assertEquals(1, queryInt("SELECT COUNT(*) FROM ExclusionPatients")),
+				() -> assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'")));
+	}
+
+	@Test
+	void aSiteWithOnlyExcludedPatientsProducesAReport() throws Exception {
+		Files.write(seedFile, List.of("8 | start"));
+		insert(7, "P1", "a");
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '002', 'Test', 'X2')");
+
+		Run run = run("--report", "002");
+
+		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
+				() -> assertEquals(List.of("002,Test,X2,9"), Files.readAllLines(reports().get(0))),
+				() -> assertTrue(Files.readString(seedFile).startsWith("9 | ")));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "All", "all", "ALL" })
+	void reportAcceptsAllInAnyLetterCase(String siteArg) throws Exception {
+		Files.write(seedFile, List.of("8 | start"));
+		insert(7, "P1", "a");
+		insert(8, "P2", "b");
+		store("P2", "siteId", "002");
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
+
+		Run run = run("--report", siteArg);
+
+		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
+				() -> assertEquals(
+						List.of("siteId,projectId,pathash,globalId", "001,Test,P1,7", "002,Test,P2,8", "001,Test,X1,9"),
+						Files.readAllLines(reports().get(0))));
+	}
+
+	@Test
+	void reportForKnownSiteWritesOnlyItsRows() throws Exception {
+		Files.write(seedFile, List.of("8 | start"));
+		insert(7, "P1", "a");
+		insert(8, "P2", "b");
+		store("P2", "siteId", "002");
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
+		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '002', 'Test', 'X2')");
+
+		Run run = run("--report", "001");
+
+		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
+				() -> assertEquals(
+						List.of("siteId,projectId,pathash,globalId", "001,Test,P1,7", "001,Test,X1,9"),
+						Files.readAllLines(reports().get(0))));
+	}
+
+	@ParameterizedTest
 	@ValueSource(strings = { "missing", "empty", "incorrect", "negative" })
 	void aBadSeedFileStopsEachStepBeforeChangingData(String state) throws Exception {
 		switch (state) {

@@ -23,6 +23,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -185,6 +186,40 @@ class StepFailureTextTest {
 				() -> assertTrue(Files.readString(log).contains(failure.getMessage()), Files.readString(log)),
 				() -> assertEquals(failure.getMessage() + "\nLog file: " + log, text),
 				() -> assertFalse(text.contains(MARKER), text));
+	}
+
+	/** A real report for an unknown site, matching the window Report button path. */
+	@Test
+	void anUnknownSiteReportInTheWindowShowsTheSiteAndLogPath() throws Exception {
+		Path processed = createProject(root);
+		Path seedFile = root.resolve("config/global-match-globalId.txt");
+		Files.write(seedFile, List.of("8 | start"));
+		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + root.resolve("data/matching.db"));
+				Statement statement = db.createStatement()) {
+			statement.execute("CREATE VIEW report1 AS SELECT siteId, projectId, pidhash, globalId FROM GlobalMatch");
+			statement.execute("INSERT INTO GlobalMatch (globalId, siteId, projectId, pidhash) VALUES (7, '001', 'Test', 'P1')");
+			statement.execute("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '001', 'Test', 'X1')");
+		}
+
+		String targetSite = GlobalMatchTasks.parseSiteId(" 1 ");
+		StepFailedException failure = assertThrows(StepFailedException.class,
+				() -> new GlobalMatchSqlite(root.toString(), 0).createReport1(targetSite));
+		Path log = GlobalMatchSqlite.lastWrittenLog();
+		String text = StepTaskRunner.failureText("report", failure, log);
+		List<Path> reports;
+		try (Stream<Path> files = Files.list(root.resolve("data/output"))) {
+			reports = files.toList();
+		}
+
+		assertAll(
+				() -> assertEquals("1", targetSite),
+				() -> assertEquals(processed, log.getParent()),
+				() -> assertTrue(failure.getMessage().contains("1"), failure.getMessage()),
+				() -> assertTrue(Files.readString(log).contains(failure.getMessage()), Files.readString(log)),
+				() -> assertEquals(failure.getMessage() + "\nLog file: " + log, text),
+				() -> assertTrue(text.contains("1"), text),
+				() -> assertEquals(List.of(), reports),
+				() -> assertEquals(List.of("8 | start"), Files.readAllLines(seedFile)));
 	}
 
 	/** Makes an empty project in the folder, and returns its processed folder. */
