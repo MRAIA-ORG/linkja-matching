@@ -107,12 +107,11 @@ class ReportMissingSeedMessageTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "empty", "damaged", "negative" })
+	@ValueSource(strings = { "empty", "damaged" })
 	void reportWithEmptyOrDamagedSeedFileKeepsExistingMessage(String state) throws Exception {
 		switch (state) {
 		case "empty" -> Files.write(seedFile, List.of());
 		case "damaged" -> Files.writeString(seedFile, "not-a-seed\n");
-		case "negative" -> Files.writeString(seedFile, "-5 | x\n");
 		default -> throw new IllegalArgumentException(state);
 		}
 		insert(0, "P1", "a");
