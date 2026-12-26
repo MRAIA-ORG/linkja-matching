@@ -33,7 +33,6 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.commons.io.FileUtils;
-import org.sqlite.SQLiteConfig;
 
 public class GlobalMatchSqlite {
 
@@ -178,15 +177,6 @@ public class GlobalMatchSqlite {
 			writeLog(logInfo, "connecting to url: " + url, true);
 			db = DriverManager.getConnection(url); // create connection to database
 			System.out.println("Connection to SQLite has been established.");
-
-			SQLiteConfig config = new SQLiteConfig();
-			config.setCacheSize(12000); // set some helpful config values
-			//config.setPageSize(8192);
-			config.setPageSize(16384);
-			config.setJournalMode(SQLiteConfig.JournalMode.OFF);
-			config.setSynchronous(SQLiteConfig.SynchronousMode.OFF);
-			config.setLockingMode(SQLiteConfig.LockingMode.EXCLUSIVE);
-			config.setTransactionMode(SQLiteConfig.TransactionMode.EXCLUSIVE);
 		} catch (SQLException e) {
 			System.out.println(e.getMessage());
 			if (e.getMessage().contains(SQL_Exception1)) {
@@ -247,7 +237,7 @@ public class GlobalMatchSqlite {
 
 	/** Stores the rows of one input file, excluded rows included, in one transaction. */
 	private void loadFile(String inputFile1) {
-		List<String> exclusionPats = new ArrayList<String>(); // holds exclusion pats of this file
+		List<String[]> exclusionPats = new ArrayList<String[]>(); // holds exclusion pats of this file
 		String invalidDataFile = changeFileExtension(inputFile1, "bad");
 		int recordsRead = 0;
 		int storedCount = 0; // rows that the inserts stored for matching
@@ -302,7 +292,7 @@ public class GlobalMatchSqlite {
 				HashFormCheck.check(splitLine, pidhashIdx, recordsRead); // a wrong value stops the file
 				// check if patient should be excluded from matching
 				if (splitLine[hash3Idx].isEmpty() && splitLine[hash4Idx].isEmpty()) {
-					exclusionPats.add(lineIn); // add this record to exclusionPats
+					exclusionPats.add(splitLine); // add this record to exclusionPats
 					continue; // skip to next record
 				}
 
@@ -415,18 +405,12 @@ public class GlobalMatchSqlite {
 	}
 
 	/** Stores the excluded rows of one file and returns the count stored by the database. */
-	public int saveExclusionPatients(List<String> exclusionPats) throws SQLException {
+	private int saveExclusionPatients(List<String[]> exclusionPats) throws SQLException {
 		tempMessage = "storing " + exclusionPats.size() + " exclusion patient(s)";
 		writeLog(logInfo, tempMessage, true);
 		int storedCount = 0;
 
-		for (String entry : exclusionPats) {
-			String[] splitLine = null;
-			if (entry.contains(delimComma)) {
-				splitLine = entry.split(delimComma, -1); //split incoming text by , delimiter - -1 means even blanks at end
-			} else {
-				splitLine = entry.split("\\|", -1); //split incoming text by | delimiter
-			}
+		for (String[] splitLine : exclusionPats) {
 			String sql = "INSERT INTO ExclusionPatients ("
 					+ "globalId,siteId,projectId,pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10) "
 					+ "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
@@ -532,6 +516,7 @@ public class GlobalMatchSqlite {
 		tempMessage = "transferring Inclusion Patient(s) to GlobalMatch table";
 		writeLog(logInfo, tempMessage, true);
 		int recordsRead = 0;
+		int storedCount = 0;
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
@@ -564,7 +549,7 @@ public class GlobalMatchSqlite {
 				pstmt2.setString(13, resultSet1.getString("hash9"));
 				pstmt2.setString(14, resultSet1.getString("hash10"));
 
-				pstmt2.executeUpdate(); // store data to database
+				storedCount += pstmt2.executeUpdate(); // store data to database
 				if ((recordsRead % 10000) == 0) {
 					writeLog(logInfo, recordsRead + " records transferred to GlobalMatch", true);
 				}
@@ -572,6 +557,10 @@ public class GlobalMatchSqlite {
 			if (resultSet1 != null) {
 				resultSet1.close();
 			}
+		}
+		if (recordsRead != storedCount) {
+			throw new IllegalStateException(
+					recordsRead + " rows read from InclusionPatients, " + storedCount + " stored in GlobalMatch");
 		}
 		writeLog(logInfo, recordsRead + " records transferred to GlobalMatch", true);
 	}
@@ -2218,7 +2207,6 @@ public class GlobalMatchSqlite {
 
 	private void writeReport(String site, List<String> exclusionPats, Path file) throws SQLException, IOException {
 		String sql1;
-		int lineCount = 0;
 		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file.toFile())))) {
 
 			if (!site.equalsIgnoreCase("All")) {
@@ -2232,11 +2220,8 @@ public class GlobalMatchSqlite {
 				}
 				stmt1.setFetchSize(1000); //number of rows to be fetched when needed
 				ResultSet rs1 = stmt1.executeQuery();
+				out.println("siteId,projectId,pathash,globalId");
 				while (rs1.next()) {
-					lineCount++;
-					if (lineCount == 1) { // print header as first line
-						out.println("siteId,projectId,pathash,globalId");
-					}
 					out.println(rs1.getString("siteId") + "," + rs1.getString("projectId") + ","
 							+ rs1.getString("pidhash") + "," + rs1.getInt("globalId"));
 				}

@@ -360,7 +360,9 @@ class MatchStepFailureTest {
 
 		assertAll(
 				() -> assertEquals(0, run.exitCode(), run.console()),
-				() -> assertEquals(List.of("002,Test,X2,9"), Files.readAllLines(reports().get(0))),
+				() -> assertEquals(
+						List.of("siteId,projectId,pathash,globalId", "002,Test,X2,9"),
+						Files.readAllLines(reports().get(0))),
 				() -> assertTrue(Files.readString(seedFile).startsWith("9 | ")));
 	}
 
