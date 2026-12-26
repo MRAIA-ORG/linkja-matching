@@ -149,6 +149,19 @@ class LoadStepFailureTest {
 	}
 
 	@Test
+	void anExcludedRowThatIsDroppedWithNoErrorStopsTheRun() throws Exception {
+		writeInput(row(P1), excludedRow(P2), excludedRow(P3));
+		sql("CREATE TRIGGER drop_excluded_row BEFORE INSERT ON ExclusionPatients WHEN NEW.pidhash = '" + P3 + "' "
+				+ "BEGIN SELECT RAISE(IGNORE); END");
+
+		Run run = load();
+
+		assertStopped(run);
+		assertNamed(run, "3 data rows", "1 stored for matching", "0 written to the .bad file", "1 held for exclusion");
+		assertFileNotStored();
+	}
+
+	@Test
 	void globalMatchIsRebuiltFromTheCommittedRowsBeforeTheRunStops() throws Exception {
 		sql("INSERT INTO InclusionPatients (globalId, pidhash) VALUES (0, 'EARLIER')");
 		writeInput(row(P1), row(P2));
@@ -183,6 +196,8 @@ class LoadStepFailureTest {
 		}
 
 		assertStopped(run);
+		assertFalse(run.console().contains("Clearing GlobalMatch Table"), run.console());
+		assertFalse(log().contains("Clearing GlobalMatch Table"), log());
 		assertFileNotStored();
 	}
 
