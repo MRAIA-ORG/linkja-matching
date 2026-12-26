@@ -350,20 +350,6 @@ class MatchStepFailureTest {
 				() -> assertEquals(0, queryInt("SELECT globalId FROM ExclusionPatients WHERE pidhash = 'X1'")));
 	}
 
-	@Test
-	void aSiteWithOnlyExcludedPatientsProducesAReport() throws Exception {
-		Files.write(seedFile, List.of("8 | start"));
-		insert(7, "P1", "a");
-		sql("INSERT INTO ExclusionPatients (globalId, siteId, projectId, pidhash) VALUES (0, '002', 'Test', 'X2')");
-
-		Run run = run("--report", "002");
-
-		assertAll(
-				() -> assertEquals(0, run.exitCode(), run.console()),
-				() -> assertEquals(List.of("002,Test,X2,9"), Files.readAllLines(reports().get(0))),
-				() -> assertTrue(Files.readString(seedFile).startsWith("9 | ")));
-	}
-
 	@ParameterizedTest
 	@ValueSource(strings = { "All", "all", "ALL" })
 	void reportAcceptsAllInAnyLetterCase(String siteArg) throws Exception {

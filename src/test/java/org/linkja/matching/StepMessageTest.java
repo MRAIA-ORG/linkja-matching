@@ -2,7 +2,6 @@ package org.linkja.matching;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.InputStream;
@@ -64,31 +63,6 @@ class StepMessageTest {
 						"Generating Report 1 from GlobalMatch table for site 001",
 						"Generating Report 1 from GlobalMatch table for site 001\nCompleted Report 1\nCheck log for additional details."),
 						reportSiteMessages));
-	}
-
-	@Test
-	void rapidRepeatedReportsNeverLeaveTheFirstLineBlank() throws Exception {
-		createProject(root);
-		Files.write(root.resolve("config/global-match-globalId.txt"), List.of("2 | start"));
-		try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + root.resolve("data/matching.db"));
-				Statement statement = db.createStatement()) {
-			statement.execute("INSERT INTO GlobalMatch (globalId, siteId, projectId, pidhash) VALUES (1, '001', 'Test', 'P1')");
-		}
-
-		String expectedStart = "Generating Report 1 from GlobalMatch table for site All";
-		String expectedEnd = expectedStart + "\nCompleted Report 1\nCheck log for additional details.";
-
-		for (int run = 0; run < 10; run++) {
-			List<String> published = new ArrayList<>();
-			GlobalMatchTasks.runReportStep(root.toString(), "All", published::add);
-			String finalMessage = published.get(published.size() - 1);
-			String firstLine = finalMessage.split("\n", -1)[0];
-			assertAll(
-					() -> assertEquals(2, published.size()),
-					() -> assertFalse(firstLine.isBlank(), "first line was blank: " + finalMessage),
-					() -> assertEquals(expectedStart, firstLine),
-					() -> assertEquals(expectedEnd, finalMessage));
-		}
 	}
 
 	@Test

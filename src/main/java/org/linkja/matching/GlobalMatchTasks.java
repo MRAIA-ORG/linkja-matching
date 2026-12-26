@@ -35,8 +35,6 @@ import javafx.util.Pair;
 
 public class GlobalMatchTasks extends Application {
 	
-	private String projectRoot;
-	private GlobalMatchSqlite gMatch;
 	private String selectedDirectory;
 	private String prefixText;
 	private String suffixText;
@@ -221,13 +219,12 @@ public class GlobalMatchTasks extends Application {
 				suffixText = result.get().getValue();		//*** end of popup dialog
 				
 				final String stepProjectRoot = baseDirectory.getText();	// read project root on the JavaFX thread
-				projectRoot = stepProjectRoot;
 				final String stepPrefix = prefixText;
 				final String stepSuffix = suffixText;
 				// start of task1 in separate thread
 				Task<Void> task1 = new Task<Void>() {
 					@Override protected Void call() throws Exception {
-						gMatch = runLoadStep(stepProjectRoot, stepPrefix, stepSuffix, this::updateMessage);
+						runLoadStep(stepProjectRoot, stepPrefix, stepSuffix, this::updateMessage);
 						return null;
 					}
 				};
@@ -279,13 +276,12 @@ public class GlobalMatchTasks extends Application {
 				}
 
 				final String stepProjectRoot = baseDirectory.getText();	// read project root on the JavaFX thread
-				projectRoot = stepProjectRoot;
 				final List<Integer> ruleList = checkedRules.stream()
 						.collect(Collectors.toList());		// copy list so is independent list - Java 8
 				// start of task2 in separate thread
 				Task<Void> task2 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
-						gMatch = runMatchStep(stepProjectRoot, globalIdSeed, ruleList, this::updateMessage);
+						runMatchStep(stepProjectRoot, globalIdSeed, ruleList, this::updateMessage);
 						return null;
 					}
 				};
@@ -328,11 +324,10 @@ public class GlobalMatchTasks extends Application {
 				}
 
 				final String stepProjectRoot = baseDirectory.getText();	// read project root on the JavaFX thread
-				projectRoot = stepProjectRoot;
 				// start of task3 in separate thread
 				Task<Void> task3 = new Task<Void>() {			// do task in separate thread
 					@Override protected Void call() throws Exception {
-						gMatch = runReportStep(stepProjectRoot, targetSite, this::updateMessage);
+						runReportStep(stepProjectRoot, targetSite, this::updateMessage);
 						//updateRunning("idle");
 						return null;
 					}
@@ -425,7 +420,7 @@ public class GlobalMatchTasks extends Application {
 	 * Runs the load step and publishes its start and end messages from a local
 	 * string so the background thread never reads the window.
 	 */
-	static GlobalMatchSqlite runLoadStep(String stepProjectRoot, String stepPrefix, String stepSuffix,
+	static void runLoadStep(String stepProjectRoot, String stepPrefix, String stepSuffix,
 			Consumer<String> publishMessage) {
 		final int currentStep = 1;
 		String stepMessage = "Begin processing input hash files";
@@ -434,14 +429,13 @@ public class GlobalMatchTasks extends Application {
 		matcher.processInputFiles(currentStep, stepPrefix, stepSuffix); // go read input files
 		stepMessage = stepMessage + "\nFinished processing input hash files\nCheck log for additional details.";
 		publishMessage.accept(stepMessage);
-		return matcher;
 	}
 
 	/**
 	 * Runs the match step and publishes its start and end messages from a local
 	 * string so the background thread never reads the window.
 	 */
-	static GlobalMatchSqlite runMatchStep(String stepProjectRoot, int globalIdSeed, List<Integer> ruleList,
+	static void runMatchStep(String stepProjectRoot, int globalIdSeed, List<Integer> ruleList,
 			Consumer<String> publishMessage) {
 		final int currentStep = 2;
 		String stepMessage = "Running match rules\nReloading GlobalMatch Table\nChecking for derived (alias) patients";
@@ -450,14 +444,13 @@ public class GlobalMatchTasks extends Application {
 		matcher.runMatchRules(currentStep, ruleList);	// go do global patient match
 		stepMessage = stepMessage + "\nCompleted global patient match rules\nCheck log for additional details.";
 		publishMessage.accept(stepMessage);
-		return matcher;
 	}
 
 	/**
 	 * Runs the report step and publishes its start and end messages from a local
 	 * string so the background thread never reads the window.
 	 */
-	static GlobalMatchSqlite runReportStep(String stepProjectRoot, String targetSite,
+	static void runReportStep(String stepProjectRoot, String targetSite,
 			Consumer<String> publishMessage) {
 		String stepMessage = "Generating Report 1 from GlobalMatch table for site " + targetSite;
 		publishMessage.accept(stepMessage);
@@ -465,7 +458,6 @@ public class GlobalMatchTasks extends Application {
 		matcher.createReport1(targetSite);
 		stepMessage = stepMessage + "\nCompleted Report 1\nCheck log for additional details.";
 		publishMessage.accept(stepMessage);
-		return matcher;
 	}
 
 	/**
