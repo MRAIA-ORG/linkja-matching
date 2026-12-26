@@ -2095,13 +2095,15 @@ public class GlobalMatchSqlite {
 		}
 		String tempFileName = reportFileName + site + "-" + dateTimeNowHL7() + ".txt";
 		String report1File = makeFilePath(outputDir, tempFileName);
-		Path unfinished = Paths.get(report1File + ".tmp"); // gets the report name only when complete
+		Path unfinished = null;
 		try {
 			String seedError = SeedCheck.checkDatabase(db, seedState, globalId.get());
 			if (seedError != null) {
 				throw stepFailed(seedError, null);
 			}
 			checkAllRowsHaveGlobalId();
+			checkSiteExists(site);
+			unfinished = Paths.get(report1File + ".tmp"); // gets the report name only when complete
 			List<String> exclusionPats = assignExclusionGlobalIds(site);
 
 			tempMessage = "writing report for site " + site + " to: " + report1File; // show output file name
@@ -2111,13 +2113,36 @@ public class GlobalMatchSqlite {
 		} catch (StepFailedException failure) {
 			throw failure;
 		} catch (SQLException | IOException | RuntimeException e) {
-			try {
-				Files.deleteIfExists(unfinished);
-			} catch (IOException deleteError) {
-				e.addSuppressed(deleteError);
+			if (unfinished != null) {
+				try {
+					Files.deleteIfExists(unfinished);
+				} catch (IOException deleteError) {
+					e.addSuppressed(deleteError);
+				}
 			}
 			throw stepFailed("report step failed for file " + report1File + ": " + e, e);
 		}
+	}
+
+	/** Checks that a named site has at least one row in GlobalMatch or ExclusionPatients. */
+	private void checkSiteExists(String site) throws SQLException {
+		if ("All".equalsIgnoreCase(site)) {
+			return;
+		}
+		if (site != null) {
+			String sql = "SELECT EXISTS(SELECT 1 FROM GlobalMatch WHERE siteId = ?)"
+					+ " OR EXISTS(SELECT 1 FROM ExclusionPatients WHERE siteId = ?)";
+			try (PreparedStatement stmt = db.prepareStatement(sql)) {
+				stmt.setString(1, site);
+				stmt.setString(2, site);
+				try (ResultSet rs = stmt.executeQuery()) {
+					if (rs.next() && rs.getInt(1) != 0) {
+						return;
+					}
+				}
+			}
+		}
+		throw stepFailed("report step failed: site \"" + site + "\" is not in the database.", null);
 	}
 
 	/** A row with no Global ID shows that the match step did not finish. */
