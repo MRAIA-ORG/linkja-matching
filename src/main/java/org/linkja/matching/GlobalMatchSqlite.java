@@ -34,8 +34,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.commons.io.FileUtils;
 import org.sqlite.SQLiteConfig;
-import org.sqlite.SQLiteErrorCode;
-import org.sqlite.SQLiteException;
 
 public class GlobalMatchSqlite {
 
@@ -102,7 +100,6 @@ public class GlobalMatchSqlite {
 	private static boolean tempTableAllKeyCreated = false;
 	private static String tempMessage;
 
-	private Integer patGlobalIdCount = 0;
 	private Map<Integer, Set<Integer>> patGlobalIdMap; // holds patient matches
 	private Map<Integer, Integer> patGlobalIdMapLink; // holds link to patient matches
 	private static List<Integer> matchSequence; // holds match rules to run
@@ -597,7 +594,7 @@ public class GlobalMatchSqlite {
 
 	// step 2 run match rules as indicated
 	public void runMatchRules(int step, List<Integer> ruleList) {
-		requireSeed();
+		requireSeed(SeedCheck.stepError(seedState));
 		tempMessage = "Step " + step + ": Run patient match rule sequence " + ruleList;
 		writeLog(logBegin, tempMessage, true);
 		Integer currGlobalId = globalId.get(); // get (but don't increment) current global Id
@@ -1088,7 +1085,6 @@ public class GlobalMatchSqlite {
 		}
 
 		if (entryNotFound) { // if no previous entry found for any pat in set
-			patGlobalIdCount++;
 			linkId = nextPatSet.iterator().next(); // get 1st entry of set and store set under that linkId
 			patGlobalIdMap.put(linkId, nextPatSet); // put new entry of matched patients in map
 			savePatGlobalIdMapLink(linkId, nextPatSet); // save map link for all pats in set
@@ -2066,9 +2062,9 @@ public class GlobalMatchSqlite {
 		globalId = seedState.globalId();
 	}
 
-	private void requireSeed() {
-		if (seedState != null && seedState.error() != null) {
-			throw stepFailed(seedState.error(), seedState.cause());
+	private void requireSeed(String error) {
+		if (error != null) {
+			throw stepFailed(error, seedState == null ? null : seedState.cause());
 		}
 	}
 
@@ -2113,13 +2109,13 @@ public class GlobalMatchSqlite {
 			String tempMessage = "Global Id ending seed: " + currGlobalId;
 			writeLog(logInfo, tempMessage, true);
 		} catch (IOException e) {
-			throw stepFailed("seed file step failed for file " + atomicIntegerPath + ": " + e, e);
+			throw stepFailed(SeedCheck.failureMessage(atomicIntegerPath, e), e);
 		}
 	}
 
 	// generate report
 	public void createReport1(String site) {
-		requireSeed();
+		requireSeed(SeedCheck.reportError(seedState));
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
@@ -2462,7 +2458,7 @@ public class GlobalMatchSqlite {
 
 		try {
 			if (processStep == 1) {
-				gms.requireSeed();
+				gms.requireSeed(SeedCheck.stepError(seedState));
 				gms.processInputFiles(processStep, tempFileNamePrefix, tempFileNameSuffix); // go process input files in input dir
 			} else if (processStep == 2) {
 				gms.runMatchRules(processStep, matchSequence); // go run match rules

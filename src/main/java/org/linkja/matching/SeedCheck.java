@@ -2,8 +2,13 @@ package org.linkja.matching;
 
 import java.io.BufferedReader;
 import java.io.FileInputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -15,10 +20,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 final class SeedCheck {
 
-	record State(AtomicInteger globalId, String error, Throwable cause, boolean fromOverride) {
+	record State(AtomicInteger globalId, String error, String reportError, Throwable cause, boolean fromOverride) {
 	}
 
 	private SeedCheck() {
+	}
+
+	static String failureMessage(String path, Throwable cause) {
+		return "seed file step failed for file " + path + ": " + cause;
 	}
 
 	static State read(String path, String delimPipe) {
@@ -35,15 +44,43 @@ final class SeedCheck {
 			if (seed < 0) {
 				throw new IllegalArgumentException("seed must be 0 or greater: " + seed);
 			}
-			return new State(new AtomicInteger(seed), null, null, false);
+			return new State(new AtomicInteger(seed), null, null, null, false);
 		} catch (IOException | RuntimeException e) {
-			return new State(null, "seed file step failed for file " + path + ": " + e, e, false);
+			String error = failureMessage(path, e);
+			String reportError = e instanceof FileNotFoundException && isMissingFile(path)
+					? missingSeedReportMessage(path)
+					: error;
+			return new State(null, error, reportError, e, false);
 		}
+	}
+
+	private static boolean isMissingFile(String path) {
+		if (path == null) {
+			return false;
+		}
+		try {
+			return Files.notExists(Path.of(path), LinkOption.NOFOLLOW_LINKS);
+		} catch (InvalidPathException e) {
+			return false;
+		}
+	}
+
+	private static String missingSeedReportMessage(String path) {
+		return "report step failed: seed file " + path
+				+ " does not exist. Run the match step with a seed above 0.";
+	}
+
+	static String stepError(State state) {
+		return state == null ? null : state.error();
+	}
+
+	static String reportError(State state) {
+		return state == null ? null : state.reportError();
 	}
 
 	static State override(State current, int idSeed) {
 		if (idSeed > 0) {
-			return new State(new AtomicInteger(idSeed), null, null, true);
+			return new State(new AtomicInteger(idSeed), null, null, null, true);
 		}
 		return current;
 	}
