@@ -93,7 +93,7 @@ final class SeedCheck {
 
 	/** The reason to refuse a load. A load gives no Global ID, so it must not make the saved number lower. */
 	static String loadError(State state, String path, String delimPipe) {
-		if (state.fromOverride()) {
+		if (state != null && state.fromOverride()) {
 			AtomicInteger saved = read(path, delimPipe).globalId();
 			if (saved != null && saved.get() > state.globalId().get()) {
 				return "load step failed: the --seed value (" + state.globalId()

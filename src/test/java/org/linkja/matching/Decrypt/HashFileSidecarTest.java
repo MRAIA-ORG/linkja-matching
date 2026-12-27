@@ -17,6 +17,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -27,6 +28,8 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeFalse;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The decrypt command checks each hash file against its .meta file, when there is one. Each test runs the full
@@ -115,9 +118,12 @@ class HashFileSidecarTest {
       String oldLine = Files.readAllLines(meta).stream().filter(line -> line.startsWith(bad.get(1) + "=")).findFirst().orElseThrow();
       Files.writeString(meta, Files.readString(meta).replace(oldLine, bad.get(2)));
     }
-    // Too large for one Java array, so a read of the full file fails. The added part takes no disk space.
-    try (RandomAccessFile tooLarge = new RandomAccessFile(input.resolve(PREFIX + "too-large.enc.meta").toFile(), "rw")) {
-      tooLarge.setLength(3L << 30);
+    // Too large for one Java array, so a read of the full file fails. On Linux and macOS, the added part takes no
+    // disk space. Windows can reserve all 3 GiB, so there the file keeps its first size, which is also too large.
+    if (!OS.WINDOWS.isCurrentOs()) {
+      try (RandomAccessFile tooLarge = new RandomAccessFile(input.resolve(PREFIX + "too-large.enc.meta").toFile(), "rw")) {
+        tooLarge.setLength(3L << 30);
+      }
     }
     Files.writeString(writeMeta(writeHashFile("empty"), SETTINGS_A, "1.1.1"), "");
     Path otherEncoding = writeMeta(writeHashFile("not-utf8"), SETTINGS_A, "1.1.1");
@@ -157,6 +163,25 @@ class HashFileSidecarTest {
     }
     assertFalse(result.output.contains("LEAK"), result.output);
     assertEquals(List.of("good-link.csv"), csvNames());
+  }
+
+  @Test
+  void metaWithNoReadPermissionIsRefused() throws Exception {
+    assumeTrue(project.getFileSystem().supportedFileAttributeViews().contains("posix"), "no posix view");
+    Path meta = writeMeta(writeHashFile("locked"), SETTINGS_A, "1.1.1");
+    Files.setPosixFilePermissions(meta, PosixFilePermissions.fromString("---------"));
+    try {
+      assumeFalse(Files.isReadable(meta), "this user can read every file");  // e.g. root
+
+      RunResult result = runDecrypt();
+
+      assertEquals(1, result.exitCode, result.output);
+      assertRefused(result, "locked", "the .meta file cannot be read (AccessDeniedException)");
+      assertEquals(List.of(), csvNames());
+    }
+    finally {
+      Files.setPosixFilePermissions(meta, PosixFilePermissions.fromString("rw-------"));
+    }
   }
 
   @Test

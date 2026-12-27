@@ -4,7 +4,7 @@ package org.linkja.matching;
  * Formats one comma-separated report line.
  * Puts a single quote before a site ID or project ID that starts with a formula character.
  * A spreadsheet program then shows the value as text and does not run it.
- * Quotes values that contain a comma or a carriage return, or start with a double quote.
+ * Quotes values that contain a comma, a carriage return or a line feed, or start with a double quote.
  * Keeps every other value unchanged.
  */
 final class ReportLineFormat {
@@ -22,7 +22,7 @@ final class ReportLineFormat {
 	/**
 	 * Puts a single quote before a value that starts with a formula character.
 	 * If the value is already inside valid CSV quotes, the single quote goes inside them.
-	 * Otherwise, quotes values that contain a comma or a carriage return,
+	 * Otherwise, quotes values that contain a comma, a carriage return or a line feed,
 	 * or start with a double quote, and doubles each double quote inside.
 	 * Keeps every other value unchanged.
 	 */
@@ -34,8 +34,8 @@ final class ReportLineFormat {
 			return isFormulaStart(value.charAt(1)) ? "\"'" + value.substring(1) : value;
 		}
 		String text = !value.isEmpty() && isFormulaStart(value.charAt(0)) ? "'" + value : value;
-		// A carriage return outside CSV quotes ends the line, and the text after it starts a new cell.
-		if (text.indexOf(',') < 0 && text.indexOf('\r') < 0 && !text.startsWith("\"")) {
+		// A carriage return or a line feed outside CSV quotes ends the line, and the text after it starts a new cell.
+		if (text.indexOf(',') < 0 && text.indexOf('\r') < 0 && text.indexOf('\n') < 0 && !text.startsWith("\"")) {
 			return text;
 		}
 		return "\"" + text.replace("\"", "\"\"") + "\"";

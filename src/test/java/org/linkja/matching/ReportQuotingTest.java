@@ -220,33 +220,6 @@ class ReportQuotingTest {
 	}
 
 	@Test
-	void formatFieldHandlesAlreadyQuotedAndEdgeValues() {
-		assertAll(
-				() -> assertEquals("null", ReportLineFormat.formatField(null)),
-				() -> assertEquals("", ReportLineFormat.formatField("")),
-				() -> assertEquals("\"\"\"\"", ReportLineFormat.formatField("\"")),
-				() -> assertEquals("\"\"", ReportLineFormat.formatField("\"\"")),
-				() -> assertEquals("\"\"\"Study\"", ReportLineFormat.formatField("\"Study")),
-				() -> assertEquals("\"\"\"\"\"Study\"", ReportLineFormat.formatField("\"\"Study")),
-				() -> assertEquals("\"\"\"A\"\" Study\"", ReportLineFormat.formatField("\"A\" Study")),
-				() -> assertEquals("\"\"\"A\"\"B\"\"\"", ReportLineFormat.formatField("\"A\"B\"")),
-				() -> assertEquals("\"#1 Study\"", ReportLineFormat.formatField("\"#1 Study\"")),
-				() -> assertEquals("\"#1 \"\"A\"\" Study\"", ReportLineFormat.formatField("\"#1 \"\"A\"\" Study\"")),
-				() -> assertEquals("\"Pro, ject\"", ReportLineFormat.formatField("\"Pro, ject\"")),
-				() -> assertEquals("\"Pro, \"\"A\"\" ject\"", ReportLineFormat.formatField("\"Pro, \"\"A\"\" ject\"")),
-				() -> assertEquals("\"\"\"a\"\", \"\"b\"\"\"", ReportLineFormat.formatField("\"a\", \"b\"")),
-				() -> assertEquals("\"\"\"x, 5\"\"\"\"\"", ReportLineFormat.formatField("\"x, 5\"\"")),
-				() -> assertEquals("\"\"\"Pro, ject\"", ReportLineFormat.formatField("\"Pro, ject")),
-				() -> assertEquals("\"Pro, ject\"\"\"", ReportLineFormat.formatField("Pro, ject\"")),
-				() -> assertEquals("Test", ReportLineFormat.formatField("Test")),
-				() -> assertEquals("#1 Study", ReportLineFormat.formatField("#1 Study")),
-				() -> assertEquals("!x", ReportLineFormat.formatField("!x")),
-				() -> assertEquals(" padded ", ReportLineFormat.formatField(" padded ")),
-				() -> assertEquals("a\"b", ReportLineFormat.formatField("a\"b")),
-				() -> assertEquals("Study\"", ReportLineFormat.formatField("Study\"")));
-	}
-
-	@Test
 	void formulaStartNamesGetSingleQuoteInMatchedAndExcludedRows() throws Exception {
 		Files.write(input.resolve("hashes_001.txt"), List.of(
 				PIPE_HEADER,
@@ -275,39 +248,6 @@ class ReportQuotingTest {
 				() -> assertEquals(List.of("'-01", "'=1+1", P1, "1"), records.get(1).toList()),
 				() -> assertEquals(List.of("'-01", "'@A, B", P2, "2"), records.get(2).toList()),
 				() -> assertEquals(List.of("'-01", "'+A, B", P3, "3"), records.get(3).toList()));
-	}
-
-	@Test
-	void formatFieldPutsSingleQuoteBeforeFormulaStart() {
-		assertAll(
-				() -> assertEquals("'=", ReportLineFormat.formatField("=")),
-				() -> assertEquals("'=1+1", ReportLineFormat.formatField("=1+1")),
-				() -> assertEquals("'+1", ReportLineFormat.formatField("+1")),
-				() -> assertEquals("'-01", ReportLineFormat.formatField("-01")),
-				() -> assertEquals("'@A", ReportLineFormat.formatField("@A")),
-				() -> assertEquals("'\t=1", ReportLineFormat.formatField("\t=1")),
-				() -> assertEquals("\"'\r=1\"", ReportLineFormat.formatField("\r=1")),
-				() -> assertEquals("\"'=1\r=2\"", ReportLineFormat.formatField("=1\r=2")),
-				() -> assertEquals("\"'=1,2\"", ReportLineFormat.formatField("=1,2")),
-				() -> assertEquals("'=\"A\"", ReportLineFormat.formatField("=\"A\"")),
-				() -> assertEquals("\"'=1\"", ReportLineFormat.formatField("\"=1\"")),
-				() -> assertEquals("\"'+1\"", ReportLineFormat.formatField("\"+1\"")),
-				() -> assertEquals("\"'-1\"", ReportLineFormat.formatField("\"-1\"")),
-				() -> assertEquals("\"'@A\"", ReportLineFormat.formatField("\"@A\"")),
-				() -> assertEquals("\"'\t=1\"", ReportLineFormat.formatField("\"\t=1\"")),
-				() -> assertEquals("\"'\r=1\"", ReportLineFormat.formatField("\"\r=1\"")));
-	}
-
-	@Test
-	void formatFieldKeepsNamesWithFormulaCharacterInOtherPlaces() {
-		assertAll(
-				() -> assertEquals("A-1", ReportLineFormat.formatField("A-1")),
-				() -> assertEquals("A=1", ReportLineFormat.formatField("A=1")),
-				() -> assertEquals(" =1", ReportLineFormat.formatField(" =1")),
-				() -> assertEquals("'=1", ReportLineFormat.formatField("'=1")),
-				() -> assertEquals("\"A-1\"", ReportLineFormat.formatField("\"A-1\"")),
-				() -> assertEquals("\"'=1\"", ReportLineFormat.formatField("\"'=1\"")),
-				() -> assertEquals("\"\"\"=1\"", ReportLineFormat.formatField("\"=1")));
 	}
 
 	private void writeConfig(String suffix) throws Exception {

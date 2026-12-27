@@ -42,6 +42,8 @@ The load step stores the rows of each input file in `data/input`, then rebuilds 
 
 If a site ID or project ID starts with `=`, `+`, `-`, `@`, a tab, or a carriage return, the report puts a single quote (`'`) before it. A spreadsheet program then shows the value as text and does not run it as a formula. For example, site ID `-01` is `'-01` in the report. The database keeps the original value, so use the original value with `--report`, e.g. `--report -01`.
 
+A spreadsheet program can change or remove this single quote when you save the report again. For each later step, use the report file that the program wrote, not a copy that a spreadsheet program saved.
+
 ### File permissions
 
 On Linux and macOS, only the user who runs the program can read and write these files (mode `0600`):

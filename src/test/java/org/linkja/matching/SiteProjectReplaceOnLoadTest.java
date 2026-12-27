@@ -161,8 +161,10 @@ class SiteProjectReplaceOnLoadTest {
 		Run run = load();
 
 		assertAll(
+				() -> assertEquals(0, run.exitCode(), run.console()),
 				() -> assertPriorRows(),
-				() -> assertFalse(run.console().contains(REPLACED), run.console()));
+				() -> assertFalse(run.console().contains(REPLACED), run.console()),
+				() -> assertFalse(log().contains(REPLACED), log()));
 	}
 
 	private void loadPriorRows() throws Exception {
