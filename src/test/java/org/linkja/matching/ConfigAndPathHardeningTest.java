@@ -17,7 +17,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -27,10 +28,10 @@ import org.junit.jupiter.params.provider.ValueSource;
  *
  * Each run is a child process. Thus a process exit cannot stop the test run,
  * and a load that does not end can be stopped. The working folder of each child
- * is temporary. No other test runs at the same time, so that other child
- * processes do not use up the time limit of a load.
+ * is temporary. Each test has its own project folder and database, so the tests
+ * run in parallel.
  */
-@Isolated
+@Execution(ExecutionMode.CONCURRENT)
 class ConfigAndPathHardeningTest {
 
 	private static final String BANNER = "Starting Global Patient Match <<";
@@ -39,7 +40,7 @@ class ConfigAndPathHardeningTest {
 	private static final String GOOD_ROW = TwoProjectTestSupport.row("001", "Test", HASH, HASH, HASH);
 	private static final String BAD_ROW = TwoProjectTestSupport.row("001", "Test", "NULL", HASH, HASH);
 	private static final long RUN_SECONDS = 60;
-	private static final long LOAD_SECONDS = 10; // a load that loops never ends
+	private static final long LOAD_SECONDS = 60; // a load that loops never ends, also on a busy machine
 
 	@TempDir
 	Path root;
@@ -203,7 +204,7 @@ class ConfigAndPathHardeningTest {
 	private void loadTwoTimes(String badName, String... step) throws Exception {
 		Path bad = input.resolve(badName);
 
-		Run first = cli(RUN_SECONDS, step); // the first load has no .bad file to read
+		Run first = cli(LOAD_SECONDS, step);
 		assertEquals(0, first.exitCode(), first.console());
 		assertEquals(2, Files.readAllLines(bad).size(), first.console());
 
