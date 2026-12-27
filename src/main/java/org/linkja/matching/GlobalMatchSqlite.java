@@ -2176,86 +2176,40 @@ public class GlobalMatchSqlite {
 
 	public static void main(String[] args) {
 
-		int processStep = 0;
-		String targetSite = "";
-		String tempMatchRules = "";
-		String tempFileNamePrefix = "";
-		String tempFileNameSuffix = "";
-		int tempAtomicIntegerSeed = 0;
-		configRootPath = "";
-		matchSequence = new ArrayList<Integer>(); // holds match rules to run from config file
 		System.out.println(SW_NAME + SW_VERSION); // show program name and version
+		if (args.length == 0) {
+			System.out.println(MatchCliArgs.USAGE);
+			return;
+		}
+		MatchCliArgs cli;
 		try {
-			for (int param = 0; param < args.length; ++param) {
-				if (args[param].contains(directorySeparator) || args[param].contains("\\")) { // check for project root
-					configRootPath = args[param];
-				} else if (args[param].equalsIgnoreCase("--directory") && args.length > param + 1) {
-					param++;
-					configRootPath = args[param];
-				} else if (args[param].equalsIgnoreCase("--load")) {
-					processStep = 1;
-				} else if (args[param].equalsIgnoreCase("--match") && args.length > param + 1) {
-					processStep = 2;
-					param++;
-					tempMatchRules = args[param];
-				} else if (args[param].equalsIgnoreCase("--prefix") && args.length > param + 1) {
-					param++;
-					tempFileNamePrefix = args[param];
-				} else if (args[param].equalsIgnoreCase("--suffix") && args.length > param + 1) {
-					param++;
-					tempFileNameSuffix = args[param];
-				} else if (args[param].equalsIgnoreCase("--report") && args.length > param + 1) {
-					processStep = 3;
-					param++;
-					targetSite = args[param];
-				} else if (args[param].equalsIgnoreCase("--seed") && args.length > param + 1) {
-					param++;
-					tempAtomicIntegerSeed = SeedCheck.parseSeed("--seed value", args[param]);
-				} else if ((args[param].equals("1") || args[param].equals("2"))) {
-					processStep = Integer.valueOf(args[param]);
-				}
-			}
+			cli = MatchCliArgs.parse(args);
 		} catch (IllegalArgumentException e) {
 			System.out.println(e.getMessage());
 			System.exit(-1);
-		} catch (Exception e) {
-			System.out
-					.println("Valid params: Project Root,  Step number: 1=process input files and 2=run match rules.");
-			System.exit(-1);
-		}
-
-		if (processStep <= 0 || processStep > 3) {
-			System.out
-					.println("Valid params: Project Root,  Step number: 1=process input files and 2=run match rules.");
 			return;
 		}
 
 		//configRootPath = System.getenv("GLOBAL_MATCH_BASE");		// read root dir from System environment variable
-		configRootPath = configRootPath.replaceAll("\\\\", directorySeparator); // change dir separator if Windows
+		configRootPath = cli.projectRoot().replaceAll("\\\\", directorySeparator); // change dir separator if Windows
 		if (configRootPath.endsWith(directorySeparator)) {
 			configRootPath = configRootPath.substring(0, configRootPath.length() - 1); // remove last /
 		}
 		System.out.println("GLOBAL_MATCH_BASE directory: " + configRootPath);
 		try {
-			GlobalMatchSqlite gms = new GlobalMatchSqlite(configRootPath, tempAtomicIntegerSeed); //create instance
+			GlobalMatchSqlite gms = new GlobalMatchSqlite(configRootPath, cli.seed()); //create instance
 
-			if (!tempMatchRules.isEmpty()) { // if match rules passed in
-				matchSequence.clear(); // clear those read from properties file
-				String[] tempArr = tempMatchRules.split(delimComma, -1); // split incoming text
-				for (int i = 0; i < tempArr.length; i++) {
-					matchSequence.add(Integer.parseInt(tempArr[i])); // save match sequence as integer
-				}
+			if (!cli.matchRules().isEmpty()) { // if match rules passed in
+				matchSequence = cli.matchRules(); // replace those read from properties file
 			}
 
-			if (processStep == 1) {
-				gms.requireSeed(SeedCheck.stepError(seedState));
-				gms.processInputFiles(processStep, tempFileNamePrefix, tempFileNameSuffix); // go process input files in input dir
-			} else if (processStep == 2) {
-				gms.runMatchRules(processStep, matchSequence); // go run match rules
-			} else if (processStep == 3) {
-				gms.createReport1(targetSite); // go create report
+			if (cli.step() == MatchCliArgs.LOAD) {
+				gms.requireSeed(SeedCheck.loadError(seedState, atomicIntegerPath, delimPipe));
+				gms.processInputFiles(cli.step(), cli.prefix(), cli.suffix()); // go process input files in input dir
+			} else if (cli.step() == MatchCliArgs.MATCH) {
+				gms.runMatchRules(cli.step(), matchSequence); // go run match rules
 			} else {
-				System.out.println("Unable to determine which step to process");
+				gms.createReport1(cli.site()); // go create report
 			}
 			gms.writeAtomicIntegerSeed(); // go save current value of next globalId
 		} catch (StepFailedException e) {
