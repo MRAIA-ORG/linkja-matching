@@ -154,6 +154,11 @@ public class GlobalMatchSqlite {
 	public void connectDb() {
 		db = null;
 		try {
+			OwnerOnlyFile.createOrRestrict(Paths.get(dbDirectory + dbName)); // SQLite accepts an empty file
+		} catch (IOException e) {
+			throw stepFailed("database step failed for file " + dbDirectory + dbName + ": " + e, e);
+		}
+		try {
 			String url = "jdbc:sqlite:" + dbDirectory + dbName; // create url to database
 			writeLog(logInfo, "connecting to url: " + url, true);
 			db = DriverManager.getConnection(url); // create connection to database
@@ -1654,20 +1659,9 @@ public class GlobalMatchSqlite {
 		if (invalidData == null || invalidData.isEmpty()) { // check if anything in invalidData
 			return false;
 		}
-		Path path = Paths.get(fileOut);
-		if (Files.notExists(path)) {
-			try {
-				Files.createFile(path); // create file if doesn't exist
-			} catch (IOException e) {
-				e.printStackTrace();
-			}
-		}
-		try (FileWriter fw = new FileWriter(fileOut, true); //try-with-resources --> autoclose, true=append
-				BufferedWriter bw = new BufferedWriter(fw);
-				PrintWriter out = new PrintWriter(bw)) {
-
-			out.println(invalidData); // write out data
-			return !out.checkError(); // PrintWriter keeps its errors to itself
+		try {
+			OwnerOnlyFile.appendLine(Paths.get(fileOut), invalidData); // write out data
+			return true;
 		} catch (IOException e) {
 			// File writing/opening failed at some stage.
 			System.out.println("**Unable to write to file: " + fileOut);
@@ -1725,26 +1719,14 @@ public class GlobalMatchSqlite {
 		if (path == null) {
 			return; // no config file is read yet
 		}
-		String logFile1 = path.toString();
 		String text = timeNowFormatted() + firstPart + textMessage;
 
-		if (Files.notExists(path)) {
-			try {
-				Files.createFile(path); // create file if doesn't exist
-			} catch (IOException e) {
-				e.printStackTrace();
-			}
-		}
-		try (FileWriter fw = new FileWriter(logFile1, true); //try-with-resources --> autoclose
-				BufferedWriter bw = new BufferedWriter(fw);
-				PrintWriter out = new PrintWriter(bw)) {
-			out.println(text); // write out text
-			if (!out.checkError()) { // PrintWriter keeps its errors to itself
-				lastWrittenLog = path;
-			}
+		try {
+			OwnerOnlyFile.appendLine(path, text); // write out text
+			lastWrittenLog = path;
 		} catch (IOException e) {
 			// File writing/opening failed at some stage.
-			System.out.println("**Unable to write to log file " + logFile1);
+			System.out.println("**Unable to write to log file " + path);
 		}
 	}
 
@@ -1780,7 +1762,7 @@ public class GlobalMatchSqlite {
 		}
 
 		try {
-			FileUtils.copyFile(fileToMove, fileNewLoc, true); // copy to new location
+			OwnerOnlyFile.copy(fileToMove.toPath(), fileNewLoc.toPath()); // copy to new location
 			if (!FileUtils.deleteQuietly(fileToMove)) { // delete orig after the copy
 				writeLog(logSevere, "file copied but not deleted: " + fileToMoveName, true);
 				return false;
@@ -2038,6 +2020,7 @@ public class GlobalMatchSqlite {
 
 	private void writeReport(String site, List<String> exclusionPats, Path file) throws SQLException, IOException {
 		String sql1;
+		OwnerOnlyFile.createOrRestrict(file);
 		try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(file.toFile())))) {
 
 			if (!site.equalsIgnoreCase("All")) {

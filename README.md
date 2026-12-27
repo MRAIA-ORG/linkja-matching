@@ -42,6 +42,19 @@ The load step stores the rows of each input file in `data/input`, then rebuilds 
 
 If a site ID or project ID starts with `=`, `+`, `-`, `@`, a tab, or a carriage return, the report puts a single quote (`'`) before it. A spreadsheet program then shows the value as text and does not run it as a formula. For example, site ID `-01` is `'-01` in the report. The database keeps the original value, so use the original value with `--report`, e.g. `--report -01`.
 
+### File permissions
+
+On Linux and macOS, only the user who runs the program can read and write these files (mode `0600`):
+
+- the decrypted `.csv` and `.csv.part` files
+- the SQLite database and its journal
+- the `.bad` files, the log files, and the reports
+- the copies of the input files in `data/processed`
+
+If one of these files from an older run is open to other users, the program removes that access when it next writes to the file. If it cannot do this (e.g. a different user owns the file), it does not write to the file.
+
+A second user of a shared project folder loses access to these files. If more than one person runs the matching of a project, run it under one dedicated account. Windows does not use these permissions, so nothing changes there.
+
 ### Decryption
 
 You can run the executable JAR file (the one including `with-dependencies` in the file name) using the standard Java command:
