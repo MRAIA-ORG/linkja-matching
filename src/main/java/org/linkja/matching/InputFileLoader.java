@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -107,6 +108,7 @@ final class InputFileLoader {
 						continue; // skip to next record
 					}
 					HashFormCheck.check(splitLine, PIDHASH_IDX, recordsRead); // a wrong value stops the file
+					upperCaseHashes(splitLine);
 
 					// Before the exclusion check, so a file with only excluded rows also replaces.
 					SiteProjectKey key = new SiteProjectKey(splitLine[SITEID_IDX], splitLine[PROJECTID_IDX]);
@@ -116,7 +118,7 @@ final class InputFileLoader {
 					}
 
 					// check if patient should be excluded from matching
-					if (splitLine[HASH3_IDX].isEmpty() && splitLine[HASH4_IDX].isEmpty()) {
+					if (isMissing(splitLine[HASH3_IDX]) && isMissing(splitLine[HASH4_IDX])) {
 						exclusionPats.add(splitLine);
 						continue; // skip to next record
 					}
@@ -149,6 +151,13 @@ final class InputFileLoader {
 
 	private static boolean isMissing(String value) {
 		return value.isEmpty() || value.equals(NULL_ENTRY);
+	}
+
+	/** The match rules compare hash values as text, so each value is stored in one letter case. */
+	private static void upperCaseHashes(String[] row) {
+		for (int column = PIDHASH_IDX; column < Math.min(row.length, COLUMNS); column++) {
+			row[column] = row[column].toUpperCase(Locale.ROOT);
+		}
 	}
 
 	private static int delete(PreparedStatement statement, SiteProjectKey key) throws SQLException {
