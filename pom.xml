@@ -19,6 +19,8 @@
         <javafx.version>27.0.1.1</javafx.version>
         <!-- Folder that holds the liblinkjacrypto library for the tests. -->
         <native.lib.dir>${project.basedir}/lib</native.lib.dir>
+        <!-- SQLite library folder for the tests. A profile below sets it. With "none", each process unpacks its own copy. -->
+        <sqlite.native>none</sqlite.native>
     </properties>
 
     <!--
@@ -32,22 +34,22 @@
         <profile>
             <id>javafx-win</id>
             <activation><os><family>windows</family><arch>amd64</arch></os></activation>
-            <properties><javafx.classifier>win</javafx.classifier></properties>
+            <properties><javafx.classifier>win</javafx.classifier><sqlite.native>Windows/x86_64</sqlite.native></properties>
         </profile>
         <profile>
             <id>javafx-linux</id>
             <activation><os><name>linux</name><arch>amd64</arch></os></activation>
-            <properties><javafx.classifier>linux</javafx.classifier></properties>
+            <properties><javafx.classifier>linux</javafx.classifier><sqlite.native>Linux/x86_64</sqlite.native></properties>
         </profile>
         <profile>
             <id>javafx-mac</id>
             <activation><os><family>mac</family><arch>x86_64</arch></os></activation>
-            <properties><javafx.classifier>mac</javafx.classifier></properties>
+            <properties><javafx.classifier>mac</javafx.classifier><sqlite.native>Mac/x86_64</sqlite.native></properties>
         </profile>
         <profile>
             <id>javafx-mac-aarch64</id>
             <activation><os><family>mac</family><arch>aarch64</arch></os></activation>
-            <properties><javafx.classifier>mac-aarch64</javafx.classifier></properties>
+            <properties><javafx.classifier>mac-aarch64</javafx.classifier><sqlite.native>Mac/aarch64</sqlite.native></properties>
         </profile>
     </profiles>
 
@@ -178,6 +180,14 @@
                         "-Djava.library.path=${native.lib.dir}"
                         --enable-native-access=ALL-UNNAMED
                     </argLine>
+                    <!--
+                      Most tests start the program in its own short Java process. Each one
+                      inherits these options: the fast compiler only, the smallest garbage
+                      collector, and one shared SQLite library in place of a new copy.
+                    -->
+                    <environmentVariables>
+                        <JDK_JAVA_OPTIONS>-XX:TieredStopAtLevel=1 -XX:+UseSerialGC "-Dorg.sqlite.lib.path=${project.build.directory}/sqlite-native/org/sqlite/native/${sqlite.native}"</JDK_JAVA_OPTIONS>
+                    </environmentVariables>
                 </configuration>
             </plugin>
             <plugin>
@@ -185,6 +195,18 @@
                 <artifactId>maven-dependency-plugin</artifactId>
                 <version>3.11.0</version>
                 <executions>
+                    <execution>
+                        <id>unpack-sqlite-native</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>unpack-dependencies</goal>
+                        </goals>
+                        <configuration>
+                            <includeArtifactIds>sqlite-jdbc</includeArtifactIds>
+                            <includes>org/sqlite/native/${sqlite.native}/*</includes>
+                            <outputDirectory>${project.build.directory}/sqlite-native</outputDirectory>
+                        </configuration>
+                    </execution>
                     <execution>
                         <id>copy-dependencies</id>
                         <phase>prepare-package</phase>
