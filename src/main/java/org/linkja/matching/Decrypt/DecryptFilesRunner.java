@@ -7,9 +7,11 @@ import java.nio.file.FileSystems;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 public class DecryptFilesRunner {
   private static final String PROGRAM_NAME = "Linkja Matching - Decrypt Utility";
@@ -92,12 +94,15 @@ public class DecryptFilesRunner {
     List<String> failures = new ArrayList<>();
     List<File> readableFiles = new ArrayList<>();
     Map<String, List<String>> signatureGroups = new LinkedHashMap<>();
+    SidecarComparison sidecars = new SidecarComparison();
 
     try {
       for (File file : fileList) {
         try {
+          Optional<HashFileSidecarVerifier.Sidecar> sidecar = HashFileSidecarVerifier.verify(file);
           String signature = readSignature(file, privateKeyFile);
           signatureGroups.computeIfAbsent(signature, ignored -> new ArrayList<>()).add(file.getName());
+          sidecars.add(file.getName(), sidecar);
           readableFiles.add(file);
         }
         catch (Exception exc) {
@@ -109,16 +114,16 @@ public class DecryptFilesRunner {
         printFailures(failures, fileList.length);
         System.out.println("The groups of hash files used different library secrets. This run wrote no CSV file.");
         System.out.println("Each site can compare the signature that linkja-hashing --version prints.");
-        int groupNumber = 1;
-        for (List<String> group : signatureGroups.values()) {
-          System.out.println(String.format("Group %d: %s", groupNumber++, String.join(", ", group)));
-        }
-        for (File file : readableFiles) {
-          String olderCsv = olderCsvLine(file, encryptedFileSuffix);
-          if (olderCsv != null) {
-            System.out.println(olderCsv);
-          }
-        }
+        printGroups(signatureGroups.values(), readableFiles, encryptedFileSuffix);
+        System.exit(1);
+      }
+
+      sidecars.warnings().forEach(System.out::println);
+      if (sidecars.settingsGroups().size() > 1) {
+        printFailures(failures, fileList.length);
+        System.out.println("The groups of hash files used different hashing settings or reference lists. This run wrote no CSV file.");
+        System.out.println("All sites must run linkja-hashing again with the same version and settings.");
+        printGroups(sidecars.settingsGroups(), readableFiles, encryptedFileSuffix);
         System.exit(1);
       }
 
@@ -167,6 +172,20 @@ public class DecryptFilesRunner {
       return null;
     }
     return String.format("An older CSV file is there, and this run did not change it: %s", csvFile.getAbsolutePath());
+  }
+
+  /** Prints one line for each group of file names, and the older CSV files that a stopped run did not change. */
+  private static void printGroups(Collection<List<String>> groups, List<File> files, String encryptedFileSuffix) {
+    int groupNumber = 1;
+    for (List<String> group : groups) {
+      System.out.println(String.format("Group %d: %s", groupNumber++, String.join(", ", group)));
+    }
+    for (File file : files) {
+      String olderCsv = olderCsvLine(file, encryptedFileSuffix);
+      if (olderCsv != null) {
+        System.out.println(olderCsv);
+      }
+    }
   }
 
   private static void printFailures(List<String> failures, int totalFiles) {

@@ -82,13 +82,22 @@ On Linux, leave out `-DOPENSSL_ROOT_DIR`. The library is then in the `target` fo
 
 All sites of a project must use hashing libraries built with the same secret. Builds for different platforms can share one secret when they use the same `linkja_secret.h`. A new compile without that file makes a new secret. Before it writes any CSV file, `--decrypt` compares the library signature in each hash file header in `data/input`. It stops when the files have different signatures. This check sees only the files of one `--decrypt` run.
 
-`--decrypt` checks each hash file before it writes a CSV file. If a hash file is damaged (e.g. a bad header, wrong private key, bad block, or wrong block count), `--decrypt` writes no CSV file for it. It continues with the other files, lists every failed file at the end, and exits with a non-zero status. A run that stops because the native library is missing names no files.
+Newer versions of linkja-hashing write a `.meta` file next to each hash file, e.g. `hashes_1_Project_20260516142804.enc.meta`. Put it next to its hash file in `data/input`. If you rename the hash file, rename the `.meta` file too. Before it writes any CSV file, `--decrypt` checks these files:
+
+- If the hash file does not match the checksum in its `.meta` file, one of the two is damaged. `--decrypt` refuses that hash file and continues with the others. It does the same for a `.meta` file that is empty or that it cannot use. Ask the site to send both files again.
+- If the sites used different hashing settings or reference lists, `--decrypt` lists the files in groups and stops. It writes no CSV file. All sites must run linkja-hashing again with the same version and settings.
+- If only the linkja-hashing version is different, `--decrypt` gives a warning and continues.
+- A hash file with no `.meta` file, e.g. from an older version, works as before. If other files of the run have one, a warning names the files that were not checked.
+
+The checksum finds damage only. It does not stop a person who changes the two files on purpose. The comparison of settings and versions sees only the files of one `--decrypt` run.
+
+`--decrypt` checks each hash file before it writes a CSV file. If a hash file is damaged (e.g. a bad header, wrong private key, bad block, wrong block count, or wrong checksum), `--decrypt` writes no CSV file for it. It continues with the other files, lists every failed file at the end, and exits with a non-zero status. A run that stops because the native library is missing names no files.
 
 While it decrypts one file, `--decrypt` writes rows to a temporary `.csv.part` file and moves it to `.csv` only after the whole file passes. When decryption fails after it starts on a file, `--decrypt` deletes that `.csv.part` file if the folder is writable. In a folder that the run cannot write to, the `.csv.part` file can stay and hold decrypted rows. When the file is damaged, the failure list does not name that `.csv.part` file. The load step reads only `.csv` files, so it ignores `.csv.part` files.
 
-A run that stops abruptly (e.g. a killed process or power loss) can leave a `.csv.part` file in `data/input`. A leftover `.csv.part` file is removed only when a later run starts to decrypt that file, whether that run passes or fails. It stays after a header that cannot be read, has too many columns, or overflows the block count, a signature stop, or a missing native library.
+A run that stops abruptly (e.g. a killed process or power loss) can leave a `.csv.part` file in `data/input`. A leftover `.csv.part` file is removed only when a later run starts to decrypt that file, whether that run passes or fails. It stays after a header that cannot be read, has too many columns, or overflows the block count, a failed `.meta` check, a signature or settings stop, or a missing native library.
 
-When decryption fails for a file or stops for different library signatures, any older `.csv` file already in `data/input` stays unchanged, and the failure output names it. A later load step still reads that older `.csv` file, so move it out of `data/input` before loading.
+When decryption fails for a file or stops for different library signatures or settings, any older `.csv` file already in `data/input` stays unchanged, and the failure output names it. A later load step still reads that older `.csv` file, so move it out of `data/input` before loading.
 
 `--decrypt` replaces `--suffix` only at the end of the file name. A hash file whose own name holds `.enc` twice now writes a different CSV file name than older runs, so move any older CSV away before loading.
 
