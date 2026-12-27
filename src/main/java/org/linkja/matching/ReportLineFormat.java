@@ -2,11 +2,14 @@ package org.linkja.matching;
 
 /**
  * Formats one comma-separated report line.
- * Keeps already-quoted site IDs and project IDs unchanged.
- * Quotes values that contain a comma or start with a double quote.
+ * Puts a single quote before a site ID or project ID that starts with a formula character.
+ * A spreadsheet program then shows the value as text and does not run it.
+ * Quotes values that contain a comma or a carriage return, or start with a double quote.
  * Keeps every other value unchanged.
  */
 final class ReportLineFormat {
+
+	private static final String FORMULA_START = "=+-@\t\r";
 
 	private ReportLineFormat() {
 	}
@@ -17,9 +20,10 @@ final class ReportLineFormat {
 	}
 
 	/**
-	 * Keeps a value unchanged when it is already inside valid CSV quotes.
-	 * Otherwise, quotes values that contain a comma or start with a double quote,
-	 * and doubles each double quote inside.
+	 * Puts a single quote before a value that starts with a formula character.
+	 * If the value is already inside valid CSV quotes, the single quote goes inside them.
+	 * Otherwise, quotes values that contain a comma or a carriage return,
+	 * or start with a double quote, and doubles each double quote inside.
 	 * Keeps every other value unchanged.
 	 */
 	static String formatField(String value) {
@@ -27,12 +31,18 @@ final class ReportLineFormat {
 			return "null";
 		}
 		if (isAlreadyQuoted(value)) {
-			return value;
+			return isFormulaStart(value.charAt(1)) ? "\"'" + value.substring(1) : value;
 		}
-		if (value.indexOf(',') < 0 && !value.startsWith("\"")) {
-			return value;
+		String text = !value.isEmpty() && isFormulaStart(value.charAt(0)) ? "'" + value : value;
+		// A carriage return outside CSV quotes ends the line, and the text after it starts a new cell.
+		if (text.indexOf(',') < 0 && text.indexOf('\r') < 0 && !text.startsWith("\"")) {
+			return text;
 		}
-		return "\"" + value.replace("\"", "\"\"") + "\"";
+		return "\"" + text.replace("\"", "\"\"") + "\"";
+	}
+
+	private static boolean isFormulaStart(char first) {
+		return FORMULA_START.indexOf(first) >= 0;
 	}
 
 	private static boolean isAlreadyQuoted(String value) {
