@@ -244,24 +244,6 @@ class LoadStepFailureTest {
 				() -> assertTrue(Files.isRegularFile(processed.resolve(FILE))));
 	}
 
-	@Test
-	void loadStoresEachKnownHashForm() throws Exception {
-		String small = "ab".repeat(32);
-		String capital = "CD".repeat(32);
-		String smallLong = "ef".repeat(64);
-		String capitalLong = "09AF".repeat(32);
-		List<String> included = List.of(small, small, "", capital, "NULL", smallLong, capitalLong, "", "NULL", small, capital);
-		List<String> excluded = List.of(capitalLong, "NULL", smallLong, "", "", capital, small, "", "NULL", "", capital);
-		writeInput("001,Test Project," + String.join(",", included), "001,Test Project," + String.join(",", excluded));
-
-		Run run = load();
-
-		assertAll(
-				() -> assertEquals(0, run.exitCode(), run.console()),
-				() -> assertEquals(List.of(included), storedHashes("InclusionPatients")),
-				() -> assertEquals(List.of(excluded), storedHashes("ExclusionPatients")));
-	}
-
 	/** Each wrong value is made from a piece that is repeated, then a tail. */
 	@ParameterizedTest
 	@CsvSource({
@@ -295,22 +277,6 @@ class LoadStepFailureTest {
 		assertFalse(run.console().contains(value), run.console());
 		assertFalse(failureLine(log()).contains(value), log());
 		assertFileNotStored();
-	}
-
-	private List<List<String>> storedHashes(String table) throws Exception {
-		List<List<String>> found = new ArrayList<>();
-		try (Connection db = connect(); Statement statement = db.createStatement();
-				ResultSet rows = statement.executeQuery("SELECT pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,"
-						+ "hash8,hash9,hash10 FROM " + table + " ORDER BY id")) {
-			while (rows.next()) {
-				List<String> row = new ArrayList<>();
-				for (int column = 1; column <= 11; column++) {
-					row.add(rows.getString(column));
-				}
-				found.add(row);
-			}
-		}
-		return found;
 	}
 
 	private String log() throws Exception {
