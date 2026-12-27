@@ -6,6 +6,7 @@ import org.linkja.core.EncryptedHashFileMetadata;
 import org.linkja.core.LinkjaException;
 import org.linkja.crypto.Library;
 import org.linkja.matching.OwnerOnlyFile;
+import org.linkja.matching.ReportFileName;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -190,11 +191,15 @@ public class DecryptFiles {
 
   /**
    * The load step splits each line at a comma or a |, and reads one row from each line. So a site ID or project ID
-   * cannot hold these characters. The message does not give the value.
+   * cannot hold these characters. The IDs are also parts of file names, so they cannot hold a part of a path. The
+   * messages do not give the value.
    */
   private static void checkName(String field, String value) throws LinkjaException {
       if (value.chars().anyMatch(c -> ",|\"\r\n".indexOf(c) >= 0)) {
         throw new LinkjaException(String.format("the %s holds a separator or line break character", field));
+      }
+      if (ReportFileName.isUnsafe(value)) {
+        throw new LinkjaException(String.format("the %s holds a /, a \\, a .. or a control character", field));
       }
   }
 
