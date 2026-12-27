@@ -25,7 +25,8 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 /**
  * Checks report line quoting for site IDs and project IDs.
  * Values with commas or an unquoted leading double quote get CSV quotes.
- * Valid quoted names and plain names stay unchanged.
+ * Names that start with a formula character get a single quote.
+ * Other valid quoted names and plain names stay unchanged.
  */
 @Execution(ExecutionMode.CONCURRENT)
 class ReportQuotingTest {
@@ -243,6 +244,70 @@ class ReportQuotingTest {
 				() -> assertEquals(" padded ", ReportLineFormat.formatField(" padded ")),
 				() -> assertEquals("a\"b", ReportLineFormat.formatField("a\"b")),
 				() -> assertEquals("Study\"", ReportLineFormat.formatField("Study\"")));
+	}
+
+	@Test
+	void formulaStartNamesGetSingleQuoteInMatchedAndExcludedRows() throws Exception {
+		Files.write(input.resolve("hashes_001.txt"), List.of(
+				PIPE_HEADER,
+				includedRow("|", "-01", "=1+1", P1, 1),
+				includedRow("|", "-01", "\"@A, B\"", P2, 21),
+				excludedRow("|", "-01", "+A, B", P3, 41)));
+
+		Run load = run("--load");
+		Run match = run("--match", "0");
+		Run report = run("--report", "-01");
+
+		Path reportFile = singleReport();
+		List<String> lines = Files.readAllLines(reportFile, StandardCharsets.UTF_8);
+		List<CSVRecord> records = parseCsv(reportFile);
+
+		assertAll(
+				() -> assertEquals(0, load.exitCode(), load.console()),
+				() -> assertEquals(0, match.exitCode(), match.console()),
+				() -> assertEquals(0, report.exitCode(), report.console()),
+				() -> assertEquals(List.of(
+						REPORT_HEADER,
+						"'-01,'=1+1," + P1 + ",1",
+						"'-01,\"'@A, B\"," + P2 + ",2",
+						"'-01,\"'+A, B\"," + P3 + ",3"), lines),
+				() -> assertEquals(4, records.size()),
+				() -> assertEquals(List.of("'-01", "'=1+1", P1, "1"), records.get(1).toList()),
+				() -> assertEquals(List.of("'-01", "'@A, B", P2, "2"), records.get(2).toList()),
+				() -> assertEquals(List.of("'-01", "'+A, B", P3, "3"), records.get(3).toList()));
+	}
+
+	@Test
+	void formatFieldPutsSingleQuoteBeforeFormulaStart() {
+		assertAll(
+				() -> assertEquals("'=", ReportLineFormat.formatField("=")),
+				() -> assertEquals("'=1+1", ReportLineFormat.formatField("=1+1")),
+				() -> assertEquals("'+1", ReportLineFormat.formatField("+1")),
+				() -> assertEquals("'-01", ReportLineFormat.formatField("-01")),
+				() -> assertEquals("'@A", ReportLineFormat.formatField("@A")),
+				() -> assertEquals("'\t=1", ReportLineFormat.formatField("\t=1")),
+				() -> assertEquals("\"'\r=1\"", ReportLineFormat.formatField("\r=1")),
+				() -> assertEquals("\"'=1\r=2\"", ReportLineFormat.formatField("=1\r=2")),
+				() -> assertEquals("\"'=1,2\"", ReportLineFormat.formatField("=1,2")),
+				() -> assertEquals("'=\"A\"", ReportLineFormat.formatField("=\"A\"")),
+				() -> assertEquals("\"'=1\"", ReportLineFormat.formatField("\"=1\"")),
+				() -> assertEquals("\"'+1\"", ReportLineFormat.formatField("\"+1\"")),
+				() -> assertEquals("\"'-1\"", ReportLineFormat.formatField("\"-1\"")),
+				() -> assertEquals("\"'@A\"", ReportLineFormat.formatField("\"@A\"")),
+				() -> assertEquals("\"'\t=1\"", ReportLineFormat.formatField("\"\t=1\"")),
+				() -> assertEquals("\"'\r=1\"", ReportLineFormat.formatField("\"\r=1\"")));
+	}
+
+	@Test
+	void formatFieldKeepsNamesWithFormulaCharacterInOtherPlaces() {
+		assertAll(
+				() -> assertEquals("A-1", ReportLineFormat.formatField("A-1")),
+				() -> assertEquals("A=1", ReportLineFormat.formatField("A=1")),
+				() -> assertEquals(" =1", ReportLineFormat.formatField(" =1")),
+				() -> assertEquals("'=1", ReportLineFormat.formatField("'=1")),
+				() -> assertEquals("\"A-1\"", ReportLineFormat.formatField("\"A-1\"")),
+				() -> assertEquals("\"'=1\"", ReportLineFormat.formatField("\"'=1\"")),
+				() -> assertEquals("\"\"\"=1\"", ReportLineFormat.formatField("\"=1")));
 	}
 
 	private void writeConfig(String suffix) throws Exception {

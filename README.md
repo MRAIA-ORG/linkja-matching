@@ -38,6 +38,10 @@ The load step stores the rows of each input file in `data/input`, then rebuilds 
 - Put only one input file for each `siteId` and `projectId` in `data/input` for one load run. A second file for the same pair replaces the rows of the first.
 - A load resets the Global IDs in `GlobalMatch` to `0`. Run the match step again before you make a report.
 
+### Reports
+
+If a site ID or project ID starts with `=`, `+`, `-`, `@`, a tab, or a carriage return, the report puts a single quote (`'`) before it. A spreadsheet program then shows the value as text and does not run it as a formula. For example, site ID `-01` is `'-01` in the report. The database keeps the original value, so use the original value with `--report`, e.g. `--report -01`.
+
 ### Decryption
 
 You can run the executable JAR file (the one including `with-dependencies` in the file name) using the standard Java command:
