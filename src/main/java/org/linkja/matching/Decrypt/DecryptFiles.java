@@ -5,6 +5,7 @@ import org.apache.commons.csv.CSVPrinter;
 import org.linkja.core.EncryptedHashFileMetadata;
 import org.linkja.core.LinkjaException;
 import org.linkja.crypto.Library;
+import org.linkja.matching.OwnerOnlyFile;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -30,6 +31,7 @@ public class DecryptFiles {
       Path partialPath = Paths.get(csvPath + PARTIAL_FILE_SUFFIX);
       Throwable primaryFailure = null;
       try {
+        OwnerOnlyFile.createOrRestrict(partialPath);
         try (BufferedInputStream inputStream = new BufferedInputStream(new FileInputStream(encryptedFile));
              CSVPrinter csvPrinter = new CSVPrinter(Files.newBufferedWriter(partialPath), CSVFormat.DEFAULT)) {
           writeRows(inputStream, privateKeyFile, csvPrinter);
