@@ -1,6 +1,5 @@
 package org.linkja.matching;
 
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileInputStream;
@@ -8,7 +7,6 @@ import java.io.FileWriter;
 import java.io.FilenameFilter;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,7 +38,6 @@ public class GlobalMatchSqlite {
 	private static final String SW_VERSION = " v1.3";
 	private static final String SQL_Exception1 = "SQLITE_BUSY";
 	//private static final String File_Extension_CSV = ".csv";
-	private static final String File_Extension_TXT = ".txt";
 	private static String dbDirectory;
 	private static String dbName;
 	private static Connection db;
@@ -65,21 +62,6 @@ public class GlobalMatchSqlite {
 	private static final DateTimeFormatter dateTimeformat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 	private static final DateTimeFormatter dateTimeHL7format = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
-	private static int siteidIdx = 0; // index into columns in input hash files
-	private static int projectidIdx = 1;
-	private static int pidhashIdx = 2;
-	private static int hash1Idx = 3;
-	private static int hash2Idx = 4;
-	private static int hash3Idx = 5;
-	private static int hash4Idx = 6;
-	private static int hash5Idx = 7;
-	private static int hash6Idx = 8;
-	private static int hash7Idx = 9;
-	private static int hash8Idx = 10;
-	private static int hash9Idx = 11;
-	private static int hash10Idx = 12;
-	//private static int exceptFlagIdx = 13;
-	private static int recordsToSkip = 1;
 	private static AtomicInteger globalId;
 	private static String atomicIntegerPath;
 	private static SeedCheck.State seedState;
@@ -236,106 +218,24 @@ public class GlobalMatchSqlite {
 
 	/** Stores the rows of one input file, excluded rows included, in one transaction. */
 	private void loadFile(String inputFile1) {
-		List<String[]> exclusionPats = new ArrayList<String[]>(); // holds exclusion pats of this file
 		String invalidDataFile = changeFileExtension(inputFile1, "bad");
-		int recordsRead = 0;
-		int storedCount = 0; // rows that the inserts stored for matching
-		int invalidCount = 0; // rows written to the .bad file
 		tempMessage = "processing hash file: " + inputFile1; // indicate input file
 		writeLog(logSection, tempMessage, true);
 
-		boolean useCommaDelim = true;
-		if (inputFile1.endsWith(File_Extension_TXT)) {
-			useCommaDelim = false; // check file delimiter to use
-		}
-
-		File fileIn = new File(inputFile1);
-		try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(fileIn), "UTF-8"))) {
-			db.setAutoCommit(false); // one commit for the whole file
-
-			String line = null;
-			while ((line = br.readLine()) != null) { // read until end of file
-				recordsRead++;
-				if (recordsRead <= recordsToSkip) {
-					System.out.println("skipping record " + recordsRead);
-					continue;
-				}
-				String[] splitLine;
-				String lineIn = line.trim().replaceAll("\\s+", " "); // reduce multiple spaces to single space
-				if (useCommaDelim) {
-					splitLine = lineIn.split(delimComma, -1); //split incoming text by , delimiter - -1 means even blanks at end
-				} else {
-					splitLine = lineIn.split("\\|", -1); //split incoming text by | delimiter
-				}
-
-				// check that primary data is valid  - site id, project id and pidhash must be filled in
-				boolean validData = true;
-				if (splitLine[siteidIdx] == null || splitLine[siteidIdx].isEmpty()
-						|| splitLine[siteidIdx].equals("NULL")) {
-					validData = false;
-				}
-				if (splitLine[projectidIdx] == null || splitLine[projectidIdx].isEmpty()
-						|| splitLine[projectidIdx].equals("NULL")) {
-					validData = false;
-				}
-				if (splitLine[pidhashIdx] == null || splitLine[pidhashIdx].isEmpty()
-						|| splitLine[pidhashIdx].equals("NULL")) {
-					validData = false;
-				}
-				if (!validData) {
-					if (writeInvalidData(invalidDataFile, lineIn)) { // write out bad data for later
-						invalidCount++;
-					}
-					continue; // skip to next record
-				}
-				HashFormCheck.check(splitLine, pidhashIdx, recordsRead); // a wrong value stops the file
-				// check if patient should be excluded from matching
-				if (splitLine[hash3Idx].isEmpty() && splitLine[hash4Idx].isEmpty()) {
-					exclusionPats.add(splitLine); // add this record to exclusionPats
-					continue; // skip to next record
-				}
-
-				String sql = "INSERT INTO InclusionPatients ("
-						+ "siteId,projectId,pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10,globalId) "
-						+ "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-
-				try (PreparedStatement pstmt = db.prepareStatement(sql)) {
-					pstmt.setString(1, splitLine[siteidIdx]);
-					pstmt.setString(2, splitLine[projectidIdx]);
-					pstmt.setString(3, splitLine[pidhashIdx]);
-					pstmt.setString(4, splitLine[hash1Idx]);
-					pstmt.setString(5, splitLine[hash2Idx]);
-					pstmt.setString(6, splitLine[hash3Idx]);
-					pstmt.setString(7, splitLine[hash4Idx]);
-					pstmt.setString(8, splitLine[hash5Idx]);
-					pstmt.setString(9, splitLine[hash6Idx]);
-					pstmt.setString(10, splitLine[hash7Idx]);
-					pstmt.setString(11, splitLine[hash8Idx]);
-					pstmt.setString(12, splitLine[hash9Idx]);
-					pstmt.setString(13, splitLine[hash10Idx]);
-					pstmt.setInt(14, 0);
-
-					storedCount += pstmt.executeUpdate(); // store data to database
-				}
-				if ((recordsRead % 10000) == 0) {
-					writeLog(logInfo, recordsRead + " records read", true);
-				}
-			}
-			System.out.println("after commitCount: " + storedCount);
-			int excludedCount = saveExclusionPatients(exclusionPats); // rows that the inserts stored for exclusion
-
-			int dataRows = Math.max(recordsRead - recordsToSkip, 0);
-			if (dataRows != storedCount + invalidCount + excludedCount) {
-				throw new IllegalStateException(dataRows + " data rows, but " + storedCount + " stored for matching, "
-						+ invalidCount + " written to the .bad file and " + excludedCount + " held for exclusion");
-			}
-			db.commit();
-			db.setAutoCommit(true);
+		InputFileLoader.Result result;
+		try {
+			result = InputFileLoader.load(db, inputFile1, invalidDataFile, this::writeInvalidData, this::writeLog);
 		} catch (IOException | SQLException | RuntimeException e) {
 			rollbackLoad();
 			throw stepFailed("load step failed for file " + inputFile1 + ": " + e, e);
 		}
-		tempMessage = "read " + recordsRead + " lines from: " + inputFile1;
+		// Only after the commit, so a rolled-back load never says that it removed rows.
+		for (InputFileLoader.Replacement replacement : result.replacements()) {
+			if (replacement.totalRemoved() > 0) {
+				writeLog(logInfo, replacement.logMessage(), true);
+			}
+		}
+		tempMessage = "read " + result.recordsRead() + " lines from: " + inputFile1;
 		writeLog(logInfo, tempMessage, true);
 	}
 
@@ -401,39 +301,6 @@ public class GlobalMatchSqlite {
 	private StepFailedException stepFailed(String message, Throwable cause) {
 		writeLog(logSevere, message, false);
 		return new StepFailedException(message, cause);
-	}
-
-	/** Stores the excluded rows of one file and returns the count stored by the database. */
-	private int saveExclusionPatients(List<String[]> exclusionPats) throws SQLException {
-		tempMessage = "storing " + exclusionPats.size() + " exclusion patient(s)";
-		writeLog(logInfo, tempMessage, true);
-		int storedCount = 0;
-
-		for (String[] splitLine : exclusionPats) {
-			String sql = "INSERT INTO ExclusionPatients ("
-					+ "globalId,siteId,projectId,pidhash,hash1,hash2,hash3,hash4,hash5,hash6,hash7,hash8,hash9,hash10) "
-					+ "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
-
-			try (PreparedStatement pstmt = db.prepareStatement(sql)) {
-				pstmt.setInt(1, 0);
-				pstmt.setString(2, splitLine[siteidIdx]);
-				pstmt.setString(3, splitLine[projectidIdx]);
-				pstmt.setString(4, splitLine[pidhashIdx]);
-				pstmt.setString(5, splitLine[hash1Idx]);
-				pstmt.setString(6, splitLine[hash2Idx]);
-				pstmt.setString(7, splitLine[hash3Idx]);
-				pstmt.setString(8, splitLine[hash4Idx]);
-				pstmt.setString(9, splitLine[hash5Idx]);
-				pstmt.setString(10, splitLine[hash6Idx]);
-				pstmt.setString(11, splitLine[hash7Idx]);
-				pstmt.setString(12, splitLine[hash8Idx]);
-				pstmt.setString(13, splitLine[hash9Idx]);
-				pstmt.setString(14, splitLine[hash10Idx]);
-
-				storedCount += pstmt.executeUpdate(); // store to database
-			}
-		}
-		return storedCount;
 	}
 
 	public void indexGlobalMatchTable() throws SQLException {
