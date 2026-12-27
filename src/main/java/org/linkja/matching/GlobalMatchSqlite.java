@@ -55,7 +55,6 @@ public class GlobalMatchSqlite {
 	private static String logFileDir;
 	private static volatile Path lastWrittenLog; // the log file that writeLog last wrote to
 	private static final String logFileName = "match-log-";
-	private static final String reportFileName = "report1-";
 	private static final String directorySeparator = "/";
 	private static final String delimPipe = "|";
 	private static final String delimComma = ",";
@@ -1921,11 +1920,13 @@ public class GlobalMatchSqlite {
 	// generate report
 	public void createReport1(String site) {
 		requireSeed(SeedCheck.reportError(seedState));
+		if (ReportFileName.isUnsafe(site)) { // stop before the ID is in a path or a message
+			throw stepFailed(ReportFileName.REFUSED, null);
+		}
 		if (db == null) {
 			connectDb(); // connect to database if no connection yet
 		}
-		String tempFileName = reportFileName + site + "-" + dateTimeNowHL7() + ".txt";
-		String report1File = makeFilePath(outputDir, tempFileName);
+		String report1File = makeFilePath(outputDir, ReportFileName.of(site, dateTimeNowHL7()));
 		Path unfinished = null;
 		try {
 			String seedError = SeedCheck.checkDatabase(db, seedState, globalId.get());
@@ -1934,6 +1935,9 @@ public class GlobalMatchSqlite {
 			}
 			checkAllRowsHaveGlobalId();
 			checkSiteExists(site);
+			if (!ReportFileName.isDirectlyIn(outputDir, report1File)) {
+				throw stepFailed(ReportFileName.REFUSED, null);
+			}
 			unfinished = Paths.get(report1File + ".tmp"); // gets the report name only when complete
 			List<String> exclusionPats = assignExclusionGlobalIds(site);
 
@@ -1944,13 +1948,7 @@ public class GlobalMatchSqlite {
 		} catch (StepFailedException failure) {
 			throw failure;
 		} catch (SQLException | IOException | RuntimeException e) {
-			if (unfinished != null) {
-				try {
-					Files.deleteIfExists(unfinished);
-				} catch (IOException deleteError) {
-					e.addSuppressed(deleteError);
-				}
-			}
+			ReportFileName.deleteUnfinished(unfinished, e);
 			throw stepFailed("report step failed for file " + report1File + ": " + e, e);
 		}
 	}

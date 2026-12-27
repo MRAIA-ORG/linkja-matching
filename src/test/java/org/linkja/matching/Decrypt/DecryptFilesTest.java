@@ -240,8 +240,8 @@ class DecryptFilesTest {
   }
 
   private static Stream<Arguments> namesWithASeparator() {
-    return Stream.of("site ID", "project ID")
-      .flatMap(field -> Stream.of(",", "|", "\"", "\r", "\n").map(separator -> Arguments.of(field, separator)));
+    return Stream.of("site ID", "project ID").flatMap(field -> Stream.of(",", "|", "\"", "\r", "\n",
+      "/", "\\", "..", "\t", "\0").map(separator -> Arguments.of(field, separator)));
   }
 
   @Test
