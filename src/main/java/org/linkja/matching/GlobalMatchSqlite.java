@@ -130,7 +130,7 @@ public class GlobalMatchSqlite {
 	}
 
 	private String changeDirectorySeparator(String filePath) {
-		return filePath.replaceAll("\\\\", directorySeparator); // change dir separator if Windows
+		return PathHelpers.normalizeSeparators(filePath); // change dir separator if Windows
 	}
 
 	public String timeNowFormatted() {
@@ -1749,18 +1749,11 @@ public class GlobalMatchSqlite {
 	}
 
 	private String makeFilePath(String filePath, String fileName) {
-		filePath = changeDirectorySeparator(filePath);
-		if (filePath.endsWith(directorySeparator)) {
-			return filePath + fileName;
-		} else {
-			return filePath + directorySeparator + fileName;
-		}
+		return PathHelpers.joinPath(filePath, fileName);
 	}
 
 	public String changeFileExtension(String fileToRename, String newExtension) {
-		int index = fileToRename.lastIndexOf('.');
-		String name = fileToRename.substring(0, index + 1);
-		return name + newExtension;
+		return PathHelpers.replaceExtension(fileToRename, newExtension);
 	}
 
 	private String getFileExtension(String fullFilePath) {
@@ -1817,20 +1810,15 @@ public class GlobalMatchSqlite {
 			//prop.load(new FileInputStream(configFile));
 
 			//configFileDir = prop.getProperty("ConfigFilesDirectory");
-			inputDir = prop.getProperty("InputFilesDirectory");
-			inputDir = changeDirectorySeparator(inputDir); // change file separator if Windows
-			inputDir = inputDir.replaceFirst(PROJECT_ROOT, projRoot);
-			outputDir = prop.getProperty("OutputFilesDirectory");
-			outputDir = changeDirectorySeparator(outputDir); // change file separator if Windows
-			outputDir = outputDir.replaceFirst(PROJECT_ROOT, projRoot);
-			processedDir = prop.getProperty("ProcessedFilesDirectory");
-			processedDir = changeDirectorySeparator(processedDir); // change file separator if Windows
-			processedDir = processedDir.replaceFirst(PROJECT_ROOT, projRoot);
-			logFileDir = prop.getProperty("ProcessedFilesDirectory");
-			logFileDir = logFileDir.replaceFirst(PROJECT_ROOT, projRoot);
+			inputDir = PathHelpers.expandProjectRoot(prop.getProperty("InputFilesDirectory"), PROJECT_ROOT,
+					projRoot); // change file separator if Windows
+			outputDir = PathHelpers.expandProjectRoot(prop.getProperty("OutputFilesDirectory"), PROJECT_ROOT,
+					projRoot); // change file separator if Windows
+			processedDir = PathHelpers.expandProjectRoot(prop.getProperty("ProcessedFilesDirectory"), PROJECT_ROOT,
+					projRoot); // change file separator if Windows
+			logFileDir = PathHelpers.expandProjectRoot(prop.getProperty("ProcessedFilesDirectory"), PROJECT_ROOT, projRoot);
 			logFile = makeFilePath(logFileDir, logFileName);
-			dbDirectory = prop.getProperty("DbDirectory");
-			dbDirectory = dbDirectory.replaceFirst(PROJECT_ROOT, projRoot);
+			dbDirectory = PathHelpers.expandProjectRoot(prop.getProperty("DbDirectory"), PROJECT_ROOT, projRoot);
 			dbName = prop.getProperty("DbName");
 			inputFileNamePrefix = prop.getProperty("InputFileNamePrefix");
 			inputFileNameSuffix = prop.getProperty("InputFileNameSuffix");
@@ -1849,8 +1837,8 @@ public class GlobalMatchSqlite {
 			writeLog(logSection, tempMessage, false);
 		} catch (Exception e) {
 			//e.printStackTrace();
-			System.out.println("**read config error message: " + e.getMessage());
-			System.exit(1);
+			forgetLog(); // the log folder of a bad config is not safe to write to
+			throw stepFailed("config step failed for file " + configFilePath + ": " + e, e);
 		}
 		readAtomicIntegerSeed(); // read starting number to seed global Id generator
 	}
@@ -1876,7 +1864,17 @@ public class GlobalMatchSqlite {
 			}
 		};
 		File[] paths = dir.listFiles(fileFilter); // get files in dir returned by filter
+		if (paths == null) {
+			throw stepFailed("load step failed for directory " + directory + ": unable to read input directory", null);
+		}
 		for (File path : paths) {
+			if (path.isDirectory()) {
+				continue;
+			}
+			if (PathHelpers.isBadFile(path.getName())) { // rejected rows of an earlier load
+				writeLog(logWarning, "skipping .bad file in input directory: " + path.getAbsolutePath(), true);
+				continue;
+			}
 			matchingFiles.add(path.getAbsolutePath()); // get full file and directory path
 		}
 		return matchingFiles;
@@ -2257,23 +2255,17 @@ public class GlobalMatchSqlite {
 			configRootPath = configRootPath.substring(0, configRootPath.length() - 1); // remove last /
 		}
 		System.out.println("GLOBAL_MATCH_BASE directory: " + configRootPath);
-		GlobalMatchSqlite gms = new GlobalMatchSqlite(configRootPath, tempAtomicIntegerSeed); //create instance
-		gms.readConfig(configRootPath); // read configuration properties file from config subdirectory
-
-		if (!tempMatchRules.isEmpty()) { // if match rules passed in
-			matchSequence.clear(); // clear those read from properties file
-			String[] tempArr = tempMatchRules.split(delimComma, -1); // split incoming text
-			for (int i = 0; i < tempArr.length; i++) {
-				matchSequence.add(Integer.parseInt(tempArr[i])); // save match sequence as integer
-			}
-		}
-
-		if (tempAtomicIntegerSeed > 0) { // if user value passed in, override config global id seed
-			seedState = SeedCheck.override(seedState, tempAtomicIntegerSeed);
-			globalId = seedState.globalId(); // set base Global id
-		}
-
 		try {
+			GlobalMatchSqlite gms = new GlobalMatchSqlite(configRootPath, tempAtomicIntegerSeed); //create instance
+
+			if (!tempMatchRules.isEmpty()) { // if match rules passed in
+				matchSequence.clear(); // clear those read from properties file
+				String[] tempArr = tempMatchRules.split(delimComma, -1); // split incoming text
+				for (int i = 0; i < tempArr.length; i++) {
+					matchSequence.add(Integer.parseInt(tempArr[i])); // save match sequence as integer
+				}
+			}
+
 			if (processStep == 1) {
 				gms.requireSeed(SeedCheck.stepError(seedState));
 				gms.processInputFiles(processStep, tempFileNamePrefix, tempFileNameSuffix); // go process input files in input dir
